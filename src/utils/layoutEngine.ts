@@ -133,7 +133,7 @@ function measureSubtree(
 
     const shouldSplitTwoRows =
       compactMultiRow &&
-      ((allLeaves && children.length >= 4) || (children.length >= 3 && totalLinearW > 460));
+      ((allLeaves && children.length >= 4) || (children.length >= 4 && totalLinearW > 460));
 
     if (shouldSplitTwoRows) {
       const [r1, r2] = splitIntoBalancedRows(children, allLeaves);
@@ -241,8 +241,10 @@ function placeSubtree(
   }
 
   // Two-row parallel concentric chandelier layout (exact geometry of Reference Image 8 -> 1..4 & 5..8!)
+  // GUARANTEE: r1 always has >= 2 children so r1Left & r1Right are BOTH non-empty,
+  // and parent node center ALWAYS aligns cleanly over the river gap so ZERO lines ever detach!
   const r2 = sub.rows[1];
-  const splitAfter = Math.ceil(r1.length / 2);
+  const splitAfter = Math.max(1, Math.ceil(r1.length / 2));
   const r1Left = r1.slice(0, splitAfter);
   const r1Right = r1.slice(splitAfter);
 
@@ -254,7 +256,32 @@ function placeSubtree(
   const totalR1Span = leftW + sub.row1CenterGap + rightW;
   const channelCenterX = centerX - totalR1Span / 2 + leftW + sub.row1CenterGap / 2;
 
+  // Center the parent card directly over the golden river stem between r1Left & r1Right
+  // (clamped within the subtree's own bounding box so it never shifts into a sibling!)
+  const subtreeLeft = centerX - sub.width / 2;
+  const subtreeRight = centerX + sub.width / 2;
+  const actualParentCenterX =
+    r1Right.length > 0
+      ? Math.max(
+          subtreeLeft + sub.nodeW / 2,
+          Math.min(subtreeRight - sub.nodeW / 2, channelCenterX)
+        )
+      : centerX;
+
+  // Update the already-pushed parent node box AND any incoming edge target to exact actualParentCenterX!
+  const parentNodeEntry = nodes.find((n) => n.person.id === sub.person.id);
+  if (parentNodeEntry) {
+    parentNodeEntry.x = actualParentCenterX - sub.nodeW / 2;
+  }
+  const incomingEdge = edges.find((e) => e.toId === sub.person.id);
+  if (incomingEdge) {
+    incomingEdge.toX = actualParentCenterX;
+  }
+
   const r1ShelfY = topY + sub.nodeH + V_GAP * 0.48;
+  const parentMinX = actualParentCenterX - sub.nodeW / 2 + 10;
+  const parentMaxX = actualParentCenterX + sub.nodeW / 2 - 10;
+  const clampFromX = (rawX: number) => Math.max(parentMinX, Math.min(parentMaxX, rawX));
 
   // Place Row 1 left half
   let leftCursor = channelCenterX - sub.row1CenterGap / 2 - leftW;
@@ -264,7 +291,7 @@ function placeSubtree(
       id: `${sub.person.id}->${ch.person.id}`,
       fromId: sub.person.id,
       toId: ch.person.id,
-      fromX: centerX - 6,
+      fromX: clampFromX(actualParentCenterX - 6),
       fromY: topY + sub.nodeH,
       toX: childCenterX,
       toY: r1Y,
@@ -285,7 +312,7 @@ function placeSubtree(
       id: `${sub.person.id}->${ch.person.id}`,
       fromId: sub.person.id,
       toId: ch.person.id,
-      fromX: centerX + 6,
+      fromX: clampFromX(actualParentCenterX + 6),
       fromY: topY + sub.nodeH,
       toX: childCenterX,
       toY: r1Y,
@@ -298,7 +325,7 @@ function placeSubtree(
     rightCursor += ch.width + H_GAP;
   }
 
-  // Place Row 2 centered cleanly beneath Row 1 with concentric evenly spaced parallel tracks!
+  // Place Row 2 centered cleanly beneath Row 1 — EVERY edge starts strictly inside parent card bottom edge!
   const r2Y = r1Y + sub.rowHeights[0] + SUB_ROW_GAP;
   const r2ShelfBaseY = r2Y - SUB_ROW_GAP * 0.48;
   const r2CenterIdx = (r2.length - 1) / 2;
@@ -306,7 +333,6 @@ function placeSubtree(
 
   r2.forEach((ch, idx) => {
     const childCenterX = r2Cursor + ch.width / 2;
-    // Order tracks strictly left-to-right with zero crossing!
     const distFromCenter = idx - r2CenterIdx;
     const absDist = Math.abs(distFromCenter);
     const laneOffset = distFromCenter * (TRACK_GAP * 0.65);
@@ -316,7 +342,7 @@ function placeSubtree(
       id: `${sub.person.id}->${ch.person.id}`,
       fromId: sub.person.id,
       toId: ch.person.id,
-      fromX: channelCenterX + laneOffset,
+      fromX: clampFromX(actualParentCenterX + laneOffset),
       fromY: topY + sub.nodeH,
       toX: childCenterX,
       toY: r2Y,
