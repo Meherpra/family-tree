@@ -50,8 +50,8 @@ import {
 
 type SyncStatus = 'local' | 'syncing' | 'live' | 'error';
 
-const STORAGE_KEY = 'marni_family_tree_v2';
-const LEGACY_STORAGE_KEY = 'marni_family_tree_v1';
+const STORAGE_KEY = 'marni_family_tree_v3';
+const LEGACY_STORAGE_KEY = 'marni_family_tree_v2';
 
 const COSMIC_THEMES: { id: CosmicTheme; label: string; swatch: string }[] = [
   { id: 'emerald-aurora', label: 'Emerald Aurora', swatch: 'linear-gradient(135deg,#146e68,#061c20 60%,#d0c86e)' },
@@ -75,17 +75,22 @@ function loadInitialState(): FamilyTreeState {
         };
       }
     }
-    // Migrate saved family members from v1 while forcing the new Emerald Aurora default theme
+    // If older cached state exists with fewer than the new full 5-page seed set,
+    // seamlessly merge any newly added seed people while keeping user edits intact!
     const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (legacy) {
       const parsed = JSON.parse(legacy) as FamilyTreeState;
+      const seed = buildInitialTreeState();
       if (parsed && parsed.people && parsed.rootId && parsed.people[parsed.rootId]) {
+        const mergedPeople: Record<string, Person> = { ...seed.people, ...parsed.people };
         return {
-          ...parsed,
           meta: {
+            ...seed.meta,
             ...parsed.meta,
             theme: 'emerald-aurora',
           },
+          people: recomputeCodes(mergedPeople, parsed.rootId),
+          rootId: parsed.rootId,
         };
       }
     }
@@ -771,7 +776,7 @@ export function App() {
     setCollapsedIds(new Set());
     setSelectedId(null);
     setTimeout(() => canvasRef.current?.fitToScreen(), 100);
-    notify('Restored original Sheet 1 lineage (44 entries)');
+    notify('Restored full Pages 1–5 lineage');
   };
 
   const toggleViewMode = (mode: ViewMode) => {
@@ -1102,7 +1107,7 @@ export function App() {
                 style={{ color: '#e8a87c' }}
                 onClick={handleResetSeed}
               >
-                <RotateCcw size={14} /> Reset to Sheet 1
+                <RotateCcw size={14} /> Reset to Pages 1–5
               </button>
             </div>
           )}

@@ -150,6 +150,19 @@ export async function loadOrSeedCloudTree(
     peopleMap[p.id] = p;
   }
 
+  // Safely merge any newly pre-loaded seed entries (e.g. Pages 2-5) that aren't in the DB yet,
+  // without ever overwriting any existing edited rows!
+  const missingSeedPeople: Person[] = [];
+  for (const seedPerson of Object.values(seedState.people)) {
+    if (!peopleMap[seedPerson.id]) {
+      peopleMap[seedPerson.id] = seedPerson;
+      missingSeedPeople.push(seedPerson);
+    }
+  }
+  if (missingSeedPeople.length > 0) {
+    await sb.from('family_people').upsert(missingSeedPeople.map(personToRow));
+  }
+
   // Ensure root always exists
   const rootId =
     Object.values(peopleMap).find((p) => p.parentId === null)?.id ?? seedState.rootId;
