@@ -50,7 +50,8 @@ import {
 
 type SyncStatus = 'local' | 'syncing' | 'live' | 'error';
 
-const STORAGE_KEY = 'marni_family_tree_v1';
+const STORAGE_KEY = 'marni_family_tree_v2';
+const LEGACY_STORAGE_KEY = 'marni_family_tree_v1';
 
 const COSMIC_THEMES: { id: CosmicTheme; label: string; swatch: string }[] = [
   { id: 'emerald-aurora', label: 'Emerald Aurora', swatch: 'linear-gradient(135deg,#146e68,#061c20 60%,#d0c86e)' },
@@ -70,6 +71,20 @@ function loadInitialState(): FamilyTreeState {
           meta: {
             ...parsed.meta,
             theme: parsed.meta.theme ?? 'emerald-aurora',
+          },
+        };
+      }
+    }
+    // Migrate saved family members from v1 while forcing the new Emerald Aurora default theme
+    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacy) {
+      const parsed = JSON.parse(legacy) as FamilyTreeState;
+      if (parsed && parsed.people && parsed.rootId && parsed.people[parsed.rootId]) {
+        return {
+          ...parsed,
+          meta: {
+            ...parsed.meta,
+            theme: 'emerald-aurora',
           },
         };
       }

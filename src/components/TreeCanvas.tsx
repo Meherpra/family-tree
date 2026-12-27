@@ -347,7 +347,7 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
 
     const setTransform = useCallback(
       (next: { x: number; y: number; scale: number }, animate = false) => {
-        const clampedScale = Math.max(0.2, Math.min(2.4, next.scale));
+        const clampedScale = Math.max(0.09, Math.min(2.6, next.scale));
         transformRef.current = { x: next.x, y: next.y, scale: clampedScale };
         if (animate) {
           if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -375,7 +375,7 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
       const padBottom = isMobile ? 76 : 42;
       const sx = (vw - padX * 2) / Math.max(layout.width, 1);
       const sy = (vh - padTop - padBottom) / Math.max(layout.height, 1);
-      const scale = Math.max(0.2, Math.min(1.05, Math.min(sx, sy)));
+      const scale = Math.max(0.09, Math.min(1.05, Math.min(sx, sy)));
       const x = (vw - layout.width * scale) / 2;
       const y = padTop + Math.max(0, (vh - padTop - padBottom - layout.height * scale) / 2);
       setTransform({ x, y, scale }, true);
@@ -388,7 +388,7 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
         const cx = el.clientWidth / 2;
         const cy = el.clientHeight / 2;
         const cur = transformRef.current;
-        const nextScale = Math.max(0.2, Math.min(2.4, cur.scale * factor));
+        const nextScale = Math.max(0.09, Math.min(2.6, cur.scale * factor));
         const ratio = nextScale / cur.scale;
         setTransform(
           {
@@ -493,7 +493,7 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
         const cur = transformRef.current;
         const zoomStep = e.ctrlKey ? -e.deltaY * 0.01 : -e.deltaY * 0.0014;
         const factor = Math.exp(Math.max(-0.28, Math.min(0.28, zoomStep)));
-        const nextScale = Math.max(0.2, Math.min(2.4, cur.scale * factor));
+        const nextScale = Math.max(0.09, Math.min(2.6, cur.scale * factor));
         const ratio = nextScale / cur.scale;
         setTransform(
           {
@@ -556,7 +556,7 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
       if (gest.mode === 'pinch' && pointersRef.current.size >= 2) {
         const g = getPinchGeometry(pointersRef.current);
         const factor = g.dist / gest.startDist;
-        const nextScale = Math.max(0.2, Math.min(2.4, gest.origScale * factor));
+        const nextScale = Math.max(0.09, Math.min(2.6, gest.origScale * factor));
         const ratio = nextScale / gest.origScale;
         setTransform(
           {
