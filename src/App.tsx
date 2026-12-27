@@ -38,6 +38,17 @@ import {
   parseOutlineText,
   recomputeCodes,
 } from './utils/treeUtils';
+import {
+  deleteCloudPeople,
+  isCloudConfigured,
+  loadOrSeedCloudTree,
+  replaceAllCloudTree,
+  subscribeToCloudChanges,
+  upsertCloudMeta,
+  upsertCloudPeople,
+} from './lib/supabaseSync';
+
+type SyncStatus = 'local' | 'syncing' | 'live' | 'error';
 
 const STORAGE_KEY = 'marni_family_tree_v1';
 
@@ -93,10 +104,74 @@ export function App() {
   const [zoomScale, setZoomScale] = useState(0.8);
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(
+    isCloudConfigured ? 'syncing' : 'local'
+  );
 
   const canvasRef = useRef<TreeCanvasHandle | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  const runCloudTask = useCallback(async (task: () => Promise<void>) => {
+    if (!isCloudConfigured) return;
+    setSyncStatus('syncing');
+    try {
+      await task();
+      setSyncStatus('live');
+    } catch {
+      setSyncStatus('error');
+    }
+  }, []);
+
+  // Load shared family tree from Supabase on open + subscribe to live Realtime changes
+  useEffect(() => {
+    if (!isCloudConfigured) return;
+    let active = true;
+
+    loadOrSeedCloudTree(initial)
+      .then((cloudState) => {
+        if (!active || !cloudState) return;
+        setState(cloudState);
+        setSyncStatus('live');
+        setTimeout(() => canvasRef.current?.fitToScreen(), 90);
+      })
+      .catch(() => {
+        if (active) setSyncStatus('error');
+      });
+
+    const unsubscribe = subscribeToCloudChanges({
+      onPersonUpsert: (person) => {
+        setState((cur) => {
+          const nextPeople = recomputeCodes(
+            { ...cur.people, [person.id]: person },
+            cur.rootId
+          );
+          return { ...cur, people: nextPeople };
+        });
+      },
+      onPersonDelete: (id) => {
+        setState((cur) => {
+          if (!cur.people[id]) return cur;
+          const nextPeople: Record<string, Person> = {};
+          for (const [k, v] of Object.entries(cur.people)) {
+            if (k !== id) nextPeople[k] = v;
+          }
+          return { ...cur, people: recomputeCodes(nextPeople, cur.rootId) };
+        });
+      },
+      onMetaUpsert: (metaPatch) => {
+        setState((cur) => ({
+          ...cur,
+          meta: { ...cur.meta, ...metaPatch },
+        }));
+      },
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [initial]);
 
   // Persist to localStorage automatically
   useEffect(() => {
@@ -124,15 +199,19 @@ export function App() {
     setHistory((prev) => {
       if (prev.length === 0) return prev;
       const last = prev[prev.length - 1];
-      setState((cur) => ({
-        ...cur,
-        meta: last.meta,
-        people: last.people,
-      }));
+      setState((cur) => {
+        const next: FamilyTreeState = {
+          ...cur,
+          meta: last.meta,
+          people: last.people,
+        };
+        void runCloudTask(() => replaceAllCloudTree(next));
+        return next;
+      });
       notify('Reverted last change');
       return prev.slice(0, -1);
     });
-  }, [notify]);
+  }, [notify, runCloudTask]);
 
   // Keyboard shortcuts: Ctrl+Z undo, Escape close menus
   useEffect(() => {
@@ -361,6 +440,8 @@ export function App() {
           cur.rootId
         );
         createdCode = recomputed[newId]?.code ?? code;
+        const savedPerson = recomputed[newId] ?? newPerson;
+        void runCloudTask(() => upsertCloudPeople([savedPerson]));
 
         return {
           ...cur,
@@ -388,7 +469,7 @@ export function App() {
 
       return { id: newId, code: createdCode || 'new', name: data.name };
     },
-    [pushHistory, state.people, state.rootId, notify]
+    [pushHistory, runCloudTask, state.people, state.rootId, notify]
   );
 
   const handleUpdatePerson = useCallback(
@@ -416,23 +497,39 @@ export function App() {
             parentId: nextParentId,
           },
         };
+        const recomputed = recomputeCodes(updated, cur.rootId);
+        const changed =
+          nextParentId !== existing.parentId
+            ? Object.values(recomputed).filter((p) => {
+                const prev = cur.people[p.id];
+                return !prev || prev.code !== p.code || prev.order !== p.order || p.id === id;
+              })
+            : [recomputed[id]];
+        void runCloudTask(() => upsertCloudPeople(changed));
 
         return {
           ...cur,
-          people: recomputeCodes(updated, cur.rootId),
+          people: recomputed,
         };
       });
       notify('Saved changes');
     },
-    [pushHistory, notify]
+    [pushHistory, runCloudTask, notify]
   );
 
-  const handleUpdateMeta = useCallback((title: string, subtitle: string) => {
-    setState((cur) => ({
-      ...cur,
-      meta: { ...cur.meta, title, subtitle },
-    }));
-  }, []);
+  const handleUpdateMeta = useCallback(
+    (title: string, subtitle: string) => {
+      setState((cur) => {
+        const nextMeta = { ...cur.meta, title, subtitle };
+        void runCloudTask(() => upsertCloudMeta(nextMeta));
+        return {
+          ...cur,
+          meta: nextMeta,
+        };
+      });
+    },
+    [runCloudTask]
+  );
 
   const handleDeletePerson = useCallback(
     (id: string) => {
@@ -445,15 +542,24 @@ export function App() {
         for (const [k, v] of Object.entries(cur.people)) {
           if (!toRemove.has(k)) nextPeople[k] = v;
         }
+        const recomputed = recomputeCodes(nextPeople, cur.rootId);
+        const shifted = Object.values(recomputed).filter((p) => {
+          const prev = cur.people[p.id];
+          return prev && (prev.code !== p.code || prev.order !== p.order);
+        });
+        void runCloudTask(async () => {
+          await deleteCloudPeople(Array.from(toRemove));
+          if (shifted.length > 0) await upsertCloudPeople(shifted);
+        });
         return {
           ...cur,
-          people: recomputeCodes(nextPeople, cur.rootId),
+          people: recomputed,
         };
       });
       setSelectedId(null);
       notify('Deleted person');
     },
-    [pushHistory, state.rootId, notify]
+    [pushHistory, runCloudTask, state.rootId, notify]
   );
 
   const handleBulkMergeOutline = useCallback(
@@ -468,6 +574,7 @@ export function App() {
       setState((cur) => {
         pushHistory(cur);
         const nextPeople: Record<string, Person> = { ...cur.people };
+        const touchedIds = new Set<string>();
         const codeMap: Record<string, string> = { root: cur.rootId };
         for (const p of Object.values(nextPeople)) {
           codeMap[p.code] = p.id;
@@ -479,6 +586,7 @@ export function App() {
             const ex = nextPeople[existingId];
             if (ex.name !== item.name || (ex.spouse ?? undefined) !== item.spouse) {
               nextPeople[existingId] = { ...ex, name: item.name, spouse: item.spouse };
+              touchedIds.add(existingId);
               count += 1;
             }
           } else {
@@ -498,19 +606,26 @@ export function App() {
               createdAt: Date.now() + count,
             };
             codeMap[item.code] = newId;
+            touchedIds.add(newId);
             count += 1;
           }
         }
 
+        const recomputed = recomputeCodes(nextPeople, cur.rootId);
+        const toSync = Array.from(touchedIds)
+          .map((id) => recomputed[id])
+          .filter(Boolean);
+        void runCloudTask(() => upsertCloudPeople(toSync));
+
         return {
           ...cur,
-          people: recomputeCodes(nextPeople, cur.rootId),
+          people: recomputed,
         };
       });
 
       return count;
     },
-    [pushHistory]
+    [pushHistory, runCloudTask]
   );
 
   const handleSetSpouse = useCallback(
@@ -520,12 +635,13 @@ export function App() {
         const existing = cur.people[personId];
         if (!existing) return cur;
         pushHistory(cur);
+        const updatedPerson = {
+          ...existing,
+          spouse: cleaned || undefined,
+        };
         const updatedPeople = {
           ...cur.people,
-          [personId]: {
-            ...existing,
-            spouse: cleaned || undefined,
-          },
+          [personId]: updatedPerson,
         };
         const nextMeta =
           personId === cur.rootId
@@ -534,6 +650,10 @@ export function App() {
                 title: cleaned ? `${existing.name} - ${cleaned}` : existing.name,
               }
             : cur.meta;
+        void runCloudTask(async () => {
+          await upsertCloudPeople([updatedPerson]);
+          if (personId === cur.rootId) await upsertCloudMeta(nextMeta);
+        });
         return {
           ...cur,
           meta: nextMeta,
@@ -544,7 +664,7 @@ export function App() {
       window.setTimeout(() => setJustAddedId((id) => (id === personId ? null : id)), 1200);
       notify(cleaned ? `జంట పేరు "${cleaned}" సేవ్ అయింది` : 'జంట పేరు తీసివేయబడింది');
     },
-    [pushHistory, notify]
+    [pushHistory, runCloudTask, notify]
   );
 
   const handleOpenBulkStudio = useCallback((parentId: string) => {
@@ -567,12 +687,16 @@ export function App() {
 
   const handleChangeTheme = useCallback(
     (theme: CosmicTheme) => {
-      setState((cur) => ({
-        ...cur,
-        meta: { ...cur.meta, theme },
-      }));
+      setState((cur) => {
+        const nextMeta = { ...cur.meta, theme };
+        void runCloudTask(() => upsertCloudMeta(nextMeta));
+        return {
+          ...cur,
+          meta: nextMeta,
+        };
+      });
     },
-    []
+    [runCloudTask]
   );
 
   const handleExportPng = async () => {
@@ -611,6 +735,7 @@ export function App() {
         }
         pushHistory(state);
         setState(parsed);
+        void runCloudTask(() => replaceAllCloudTree(parsed));
         setCollapsedIds(new Set());
         setTimeout(() => canvasRef.current?.fitToScreen(), 100);
         notify(`Imported ${Object.keys(parsed.people).length} people`);
@@ -624,9 +749,18 @@ export function App() {
 
   const handleResetSeed = () => {
     setExportMenuOpen(false);
+    if (
+      isCloudConfigured &&
+      !window.confirm(
+        'This will reset the SHARED family tree for EVERYONE back to the original 44 Sheet 1 entries. Continue?'
+      )
+    ) {
+      return;
+    }
     pushHistory(state);
     const fresh = buildInitialTreeState();
     setState(fresh);
+    void runCloudTask(() => replaceAllCloudTree(fresh));
     setCollapsedIds(new Set());
     setSelectedId(null);
     setTimeout(() => canvasRef.current?.fitToScreen(), 100);
@@ -663,11 +797,31 @@ export function App() {
         onScaleChange={setZoomScale}
       />
 
-      {/* Minimal Floating Top-Left Member Counter (no Speak & Add button per user preference) */}
+      {/* Minimal Floating Top-Left Member Counter + Live Sync Dot */}
       <div className="glass-bar topbar-left">
         <div className="stats-pill" style={{ paddingLeft: 6 }}>
           <span className="stats-primary">{stats.descendants} Members</span>
-          <span className="stats-secondary">{stats.generations} Generations</span>
+          <span className="stats-secondary">
+            <span
+              className={`sync-dot ${syncStatus}`}
+              title={
+                syncStatus === 'live'
+                  ? 'Live shared sync active'
+                  : syncStatus === 'syncing'
+                    ? 'Syncing with Supabase...'
+                    : syncStatus === 'error'
+                      ? 'Cloud sync error — saved locally'
+                      : 'Local browser storage only'
+              }
+            />
+            {syncStatus === 'live'
+              ? 'Live shared'
+              : syncStatus === 'syncing'
+                ? 'Syncing…'
+                : syncStatus === 'error'
+                  ? 'Offline cache'
+                  : `${stats.generations} Gen`}
+          </span>
         </div>
       </div>
 
@@ -916,10 +1070,14 @@ export function App() {
                 type="button"
                 className="btn-ghost menu-item-btn"
                 onClick={() => {
-                  setState((cur) => ({
-                    ...cur,
-                    meta: { ...cur.meta, showChildDeath: !cur.meta.showChildDeath },
-                  }));
+                  setState((cur) => {
+                    const nextMeta = { ...cur.meta, showChildDeath: !cur.meta.showChildDeath };
+                    void runCloudTask(() => upsertCloudMeta(nextMeta));
+                    return {
+                      ...cur,
+                      meta: nextMeta,
+                    };
+                  });
                   setExportMenuOpen(false);
                 }}
               >

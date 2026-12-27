@@ -694,6 +694,35 @@ body,
 .stats-secondary {
   font-size: 10.5px;
   color: var(--ink-muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.sync-dot.live {
+  background: #5ce18c;
+  box-shadow: 0 0 8px rgba(92, 225, 140, 0.85);
+}
+
+.sync-dot.syncing {
+  background: #fae3a2;
+  box-shadow: 0 0 8px rgba(250, 227, 162, 0.85);
+}
+
+.sync-dot.error {
+  background: #f07d7d;
+}
+
+.sync-dot.local {
+  background: #8e8676;
 }
 
 .topbar-right {

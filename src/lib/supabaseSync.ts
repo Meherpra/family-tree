@@ -1,0 +1,257 @@
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { CosmicTheme, FamilyTreeState, Person, TreeMeta } from '../types';
+import { recomputeCodes } from '../utils/treeUtils';
+
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+
+export const isCloudConfigured = Boolean(
+  SUPABASE_URL &&
+    SUPABASE_ANON_KEY &&
+    SUPABASE_URL.startsWith('http') &&
+    !SUPABASE_URL.includes('YOUR_PROJECT_REF')
+);
+
+let client: SupabaseClient | null = null;
+
+export function getSupabaseClient(): SupabaseClient | null {
+  if (!isCloudConfigured) return null;
+  if (!client) {
+    client = createClient(SUPABASE_URL!, SUPABASE_ANON_KEY!, {
+      realtime: {
+        params: { eventsPerSecond: 10 },
+      },
+    });
+  }
+  return client;
+}
+
+interface DbPersonRow {
+  id: string;
+  code: string;
+  name: string;
+  english_name: string | null;
+  spouse: string | null;
+  parent_id: string | null;
+  sort_order: number;
+  birth_year: string | null;
+  location: string | null;
+  occupation: string | null;
+  phone: string | null;
+  notes: string | null;
+  gender: string | null;
+  status: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+interface DbMetaRow {
+  id: string;
+  title: string;
+  subtitle: string;
+  show_child_death: boolean;
+  theme: string;
+  updated_at: number;
+}
+
+function personToRow(p: Person): DbPersonRow {
+  return {
+    id: p.id,
+    code: p.code,
+    name: p.name,
+    english_name: p.englishName ?? null,
+    spouse: p.spouse ?? null,
+    parent_id: p.parentId,
+    sort_order: p.order,
+    birth_year: p.birthYear ?? null,
+    location: p.location ?? null,
+    occupation: p.occupation ?? null,
+    phone: p.phone ?? null,
+    notes: p.notes ?? null,
+    gender: p.gender ?? null,
+    status: p.status ?? 'living',
+    created_at: Number(p.createdAt) || Date.now(),
+    updated_at: Date.now(),
+  };
+}
+
+function rowToPerson(r: DbPersonRow): Person {
+  return {
+    id: r.id,
+    code: r.code,
+    name: r.name,
+    englishName: r.english_name ?? undefined,
+    spouse: r.spouse ?? undefined,
+    parentId: r.parent_id ?? null,
+    order: r.sort_order ?? 1,
+    birthYear: r.birth_year ?? undefined,
+    location: r.location ?? undefined,
+    occupation: r.occupation ?? undefined,
+    phone: r.phone ?? undefined,
+    notes: r.notes ?? undefined,
+    gender: (r.gender as Person['gender']) ?? '',
+    status: (r.status as Person['status']) ?? 'living',
+    createdAt: Number(r.created_at) || Date.now(),
+  };
+}
+
+function metaToRow(meta: TreeMeta): DbMetaRow {
+  return {
+    id: 'main',
+    title: meta.title,
+    subtitle: meta.subtitle,
+    show_child_death: meta.showChildDeath,
+    theme: meta.theme ?? 'nebula-gold',
+    updated_at: Date.now(),
+  };
+}
+
+function rowToMeta(r: DbMetaRow, fallback: TreeMeta): TreeMeta {
+  return {
+    title: r.title || fallback.title,
+    subtitle: r.subtitle || fallback.subtitle,
+    showChildDeath: r.show_child_death ?? fallback.showChildDeath,
+    defaultExpandDepth: fallback.defaultExpandDepth,
+    theme: (r.theme as CosmicTheme) || fallback.theme || 'nebula-gold',
+  };
+}
+
+export async function loadOrSeedCloudTree(
+  seedState: FamilyTreeState
+): Promise<FamilyTreeState | null> {
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+
+  const [{ data: metaRows, error: metaErr }, { data: peopleRows, error: peopleErr }] =
+    await Promise.all([
+      sb.from('family_meta').select('*').eq('id', 'main').limit(1),
+      sb.from('family_people').select('*'),
+    ]);
+
+  if (metaErr || peopleErr) {
+    throw new Error(metaErr?.message || peopleErr?.message || 'Failed to read cloud tree');
+  }
+
+  // First-time empty cloud DB => automatically seed all 44 people from Sheet 1 once!
+  if (!peopleRows || peopleRows.length === 0) {
+    const seedRows = Object.values(seedState.people).map(personToRow);
+    const { error: seedPeopleErr } = await sb.from('family_people').upsert(seedRows);
+    if (seedPeopleErr) throw new Error(seedPeopleErr.message);
+
+    const { error: seedMetaErr } = await sb.from('family_meta').upsert(metaToRow(seedState.meta));
+    if (seedMetaErr) throw new Error(seedMetaErr.message);
+
+    return seedState;
+  }
+
+  const peopleMap: Record<string, Person> = {};
+  for (const r of peopleRows as DbPersonRow[]) {
+    const p = rowToPerson(r);
+    peopleMap[p.id] = p;
+  }
+
+  // Ensure root always exists
+  const rootId =
+    Object.values(peopleMap).find((p) => p.parentId === null)?.id ?? seedState.rootId;
+  if (!peopleMap[rootId]) {
+    peopleMap[rootId] = seedState.people[seedState.rootId];
+  }
+
+  const meta =
+    metaRows && metaRows[0]
+      ? rowToMeta(metaRows[0] as DbMetaRow, seedState.meta)
+      : seedState.meta;
+
+  return {
+    meta,
+    people: recomputeCodes(peopleMap, rootId),
+    rootId,
+  };
+}
+
+export async function upsertCloudPeople(people: Person[]): Promise<void> {
+  const sb = getSupabaseClient();
+  if (!sb || people.length === 0) return;
+  const { error } = await sb.from('family_people').upsert(people.map(personToRow));
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteCloudPeople(ids: string[]): Promise<void> {
+  const sb = getSupabaseClient();
+  if (!sb || ids.length === 0) return;
+  const { error } = await sb.from('family_people').delete().in('id', ids);
+  if (error) throw new Error(error.message);
+}
+
+export async function replaceAllCloudTree(state: FamilyTreeState): Promise<void> {
+  const sb = getSupabaseClient();
+  if (!sb) return;
+  const { data: existing } = await sb.from('family_people').select('id');
+  const nextIds = new Set(Object.keys(state.people));
+  const toDelete = (existing ?? [])
+    .map((r: { id: string }) => r.id)
+    .filter((id: string) => !nextIds.has(id));
+
+  await upsertCloudPeople(Object.values(state.people));
+  if (toDelete.length > 0) {
+    await deleteCloudPeople(toDelete);
+  }
+  await upsertCloudMeta(state.meta);
+}
+
+export async function upsertCloudMeta(meta: TreeMeta): Promise<void> {
+  const sb = getSupabaseClient();
+  if (!sb) return;
+  const { error } = await sb.from('family_meta').upsert(metaToRow(meta));
+  if (error) throw new Error(error.message);
+}
+
+export function subscribeToCloudChanges(callbacks: {
+  onPersonUpsert: (person: Person) => void;
+  onPersonDelete: (id: string) => void;
+  onMetaUpsert: (meta: Partial<TreeMeta>) => void;
+}): () => void {
+  const sb = getSupabaseClient();
+  if (!sb) return () => {};
+
+  const channel = sb
+    .channel('marni-family-live')
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'family_people' },
+      (payload) => callbacks.onPersonUpsert(rowToPerson(payload.new as DbPersonRow))
+    )
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'family_people' },
+      (payload) => callbacks.onPersonUpsert(rowToPerson(payload.new as DbPersonRow))
+    )
+    .on(
+      'postgres_changes',
+      { event: 'DELETE', schema: 'public', table: 'family_people' },
+      (payload) => {
+        const id = (payload.old as { id?: string })?.id;
+        if (id) callbacks.onPersonDelete(id);
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'family_meta' },
+      (payload) => {
+        if (payload.new && typeof payload.new === 'object') {
+          const r = payload.new as DbMetaRow;
+          callbacks.onMetaUpsert({
+            title: r.title,
+            subtitle: r.subtitle,
+            showChildDeath: r.show_child_death,
+            theme: (r.theme as CosmicTheme) || 'nebula-gold',
+          });
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    sb.removeChannel(channel);
+  };
+}
