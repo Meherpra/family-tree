@@ -63,6 +63,12 @@ export interface LayoutEdge {
   toY: number;
   kind: 'root-upper' | 'root-lower' | 'branch';
   highlight?: boolean;
+  /** Shared evenly-spaced shelf Y coordinate for concentric parallel golden highways */
+  shelfY?: number;
+  /** Concentric elbow radius matched with parallel neighbor tracks */
+  cornerR?: number;
+  /** Optional first horizontal bend Y right below banner for upper/lower parallel bundling */
+  exitY?: number;
 }
 
 export interface TreeLayout {

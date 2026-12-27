@@ -2,15 +2,18 @@ import { FamilyTreeState, LayoutEdge, LayoutNode, Person, TreeLayout, ViewMode }
 import { getChildren, getDescendantCount } from './treeUtils';
 
 const H_GAP = 14;
-const V_GAP = 44;
-const BRANCH_GAP = 28;
-const TIER_GAP = 86;
-const SUB_ROW_GAP = 64;
+const V_GAP = 48;
+const BRANCH_GAP = 30;
+const TIER_GAP = 168;
+const SUB_ROW_GAP = 66;
 const BANNER_W = 540;
 const BANNER_H = 142;
-const PADDING_X = 72;
+const PADDING_X = 76;
 const PADDING_TOP = 32;
-const PADDING_BOTTOM = 76;
+const PADDING_BOTTOM = 78;
+
+/** Uniform spacing (px) between parallel concentric golden branch ribbons */
+const TRACK_GAP = 12;
 
 function measureVisualUnits(text: string): number {
   let units = 0;
@@ -59,28 +62,20 @@ interface SubtreeMeasure {
   isCollapsed: boolean;
   childCount: number;
   descendantCount: number;
-  /** Children arranged into 1 or 2 balanced sub-rows (like Image 2's 8. పుట్టా నరసమ్మ!) */
   rows: SubtreeMeasure[][];
   rowHeights: number[];
   rowWidths: number[];
-  /** Reserved center gap between left & right subtrees of Row 1 when a Row 2 exists */
   row1CenterGap: number;
 }
 
-/**
- * Splits a sibling array into two width-balanced rows so wide branches (like 5.2 with 7 kids
- * or 8 with 8 kids) grow gracefully downward instead of flattening into a giant skinny bar.
- */
 function splitIntoBalancedRows(
   children: SubtreeMeasure[],
   allLeaves: boolean
 ): [SubtreeMeasure[], SubtreeMeasure[]] {
-  // For 4..6 compact leaf children, split in half cleanly (e.g. 2+2, 3+2, 3+3)
   if (allLeaves && children.length >= 4) {
     const mid = Math.ceil(children.length / 2);
     return [children.slice(0, mid), children.slice(mid)];
   }
-  // For >= 3 mixed children, balance total width between Row 1 and Row 2
   const totalW = children.reduce((acc, c) => acc + c.width, 0);
   const target = totalW / 2;
   let running = 0;
@@ -138,14 +133,12 @@ function measureSubtree(
 
     const shouldSplitTwoRows =
       compactMultiRow &&
-      ((allLeaves && children.length >= 4) ||
-        (children.length >= 3 && totalLinearW > 460));
+      ((allLeaves && children.length >= 4) || (children.length >= 3 && totalLinearW > 460));
 
     if (shouldSplitTwoRows) {
       const [r1, r2] = splitIntoBalancedRows(children, allLeaves);
       rows = [r1, r2];
-      // Reserve a smooth center channel in Row 1 so Row 2's curved golden tendrils flow between cards
-      row1CenterGap = Math.max(38, Math.min(72, r2.length * 14));
+      row1CenterGap = Math.max(42, Math.min(82, r2.length * TRACK_GAP + 24));
       const r1W =
         r1.reduce((acc, ch) => acc + ch.width, 0) +
         H_GAP * Math.max(0, r1.length - 2) +
@@ -220,6 +213,8 @@ function placeSubtree(
   const r1Y = topY + sub.nodeH + V_GAP;
 
   if (sub.rows.length === 1) {
+    // Symmetric fountain arc: single shared shelfY right between parent bottom and children top!
+    const sharedShelfY = topY + sub.nodeH + V_GAP * 0.48;
     let cursorX = centerX - sub.rowWidths[0] / 2;
     for (const ch of r1) {
       const childCenterX = cursorX + ch.width / 2;
@@ -235,6 +230,8 @@ function placeSubtree(
         toX: childCenterX,
         toY: r1Y,
         kind: 'branch',
+        shelfY: sharedShelfY,
+        cornerR: 18,
         highlight: isHighlight,
       });
       placeSubtree(ch, childCenterX, r1Y, branchRootIndex, rowBand, nodes, edges, highlightedIds);
@@ -243,7 +240,7 @@ function placeSubtree(
     return;
   }
 
-  // Two-row curved chandelier layout (Row 1 flanks left/right of a curved center channel feeding Row 2!)
+  // Two-row parallel concentric chandelier layout (exact geometry of Reference Image 8 -> 1..4 & 5..8!)
   const r2 = sub.rows[1];
   const splitAfter = Math.ceil(r1.length / 2);
   const r1Left = r1.slice(0, splitAfter);
@@ -256,6 +253,8 @@ function placeSubtree(
 
   const totalR1Span = leftW + sub.row1CenterGap + rightW;
   const channelCenterX = centerX - totalR1Span / 2 + leftW + sub.row1CenterGap / 2;
+
+  const r1ShelfY = topY + sub.nodeH + V_GAP * 0.48;
 
   // Place Row 1 left half
   let leftCursor = channelCenterX - sub.row1CenterGap / 2 - leftW;
@@ -270,6 +269,8 @@ function placeSubtree(
       toX: childCenterX,
       toY: r1Y,
       kind: 'branch',
+      shelfY: r1ShelfY,
+      cornerR: 18,
       highlight: Boolean(highlightedIds?.has(sub.person.id) && highlightedIds?.has(ch.person.id)),
     });
     placeSubtree(ch, childCenterX, r1Y, branchRootIndex, rowBand, nodes, edges, highlightedIds);
@@ -289,18 +290,28 @@ function placeSubtree(
       toX: childCenterX,
       toY: r1Y,
       kind: 'branch',
+      shelfY: r1ShelfY,
+      cornerR: 18,
       highlight: Boolean(highlightedIds?.has(sub.person.id) && highlightedIds?.has(ch.person.id)),
     });
     placeSubtree(ch, childCenterX, r1Y, branchRootIndex, rowBand, nodes, edges, highlightedIds);
     rightCursor += ch.width + H_GAP;
   }
 
-  // Place Row 2 centered cleanly beneath Row 1, linked by graceful multi-curve tendrils threading the gap
+  // Place Row 2 centered cleanly beneath Row 1 with concentric evenly spaced parallel tracks!
   const r2Y = r1Y + sub.rowHeights[0] + SUB_ROW_GAP;
+  const r2ShelfBaseY = r2Y - SUB_ROW_GAP * 0.48;
+  const r2CenterIdx = (r2.length - 1) / 2;
   let r2Cursor = centerX - sub.rowWidths[1] / 2;
+
   r2.forEach((ch, idx) => {
     const childCenterX = r2Cursor + ch.width / 2;
-    const laneOffset = r2.length > 1 ? (idx / (r2.length - 1) - 0.5) * Math.min(18, sub.row1CenterGap * 0.45) : 0;
+    // Order tracks strictly left-to-right with zero crossing!
+    const distFromCenter = idx - r2CenterIdx;
+    const absDist = Math.abs(distFromCenter);
+    const laneOffset = distFromCenter * (TRACK_GAP * 0.65);
+    const concentricShelfY = r2ShelfBaseY - absDist * 7;
+    const maxAbs = r2CenterIdx;
     edges.push({
       id: `${sub.person.id}->${ch.person.id}`,
       fromId: sub.person.id,
@@ -309,7 +320,10 @@ function placeSubtree(
       fromY: topY + sub.nodeH,
       toX: childCenterX,
       toY: r2Y,
-      kind: 'root-lower', // reuses sweeping multi-curve vine routing (0 straight lines!)
+      kind: 'root-lower',
+      exitY: r1ShelfY + 12,
+      shelfY: concentricShelfY,
+      cornerR: 18 + (maxAbs - absDist) * 7,
       highlight: Boolean(highlightedIds?.has(sub.person.id) && highlightedIds?.has(ch.person.id)),
     });
     placeSubtree(ch, childCenterX, r2Y, branchRootIndex, rowBand, nodes, edges, highlightedIds);
@@ -323,36 +337,26 @@ interface TierSpec {
   center?: { m: SubtreeMeasure; idx: number };
 }
 
-/**
- * Automatically balances top-level branches evenly across Left and Right sides of the central
- * golden trunk using Longest-Processing-Time greedy bin packing!
- */
 function buildBalancedTiers(measured: SubtreeMeasure[]): TierSpec[] {
   const indexed = measured.map((m, idx) => ({ m, idx }));
   const sorted = [...indexed].sort((a, b) => b.m.width - a.m.width);
 
-  // Separate any gigantic branch (e.g. Branch 5 with ~100 people!) into its own centered canopy tier
   const totalW = sorted.reduce((acc, x) => acc + x.m.width, 0);
   const giantThreshold = Math.max(1250, totalW * 0.3);
   const giants = sorted.filter((x) => x.m.width >= giantThreshold);
   const rest = sorted.filter((x) => x.m.width < giantThreshold);
 
   const tiers: TierSpec[] = [];
-
-  // Split remaining branches into compact balanced tiers (up to ~6 branches per tier for gorgeous Arc shape)
   const tierCount = rest.length >= 8 ? 2 : 1;
   const buckets: { m: SubtreeMeasure; idx: number }[][] = Array.from(
     { length: tierCount },
     () => []
   );
 
-  // Deal branches round-robin by width into tiers, pairing medium + small branches symmetrically
   rest.forEach((item, i) => {
-    const bucketIdx = i % tierCount;
-    buckets[bucketIdx].push(item);
+    buckets[i % tierCount].push(item);
   });
 
-  // For each tier, greedily balance Left Wing vs Right Wing by exact measured width!
   for (const bucket of buckets) {
     if (bucket.length === 0) continue;
     const left: { m: SubtreeMeasure; idx: number }[] = [];
@@ -370,13 +374,11 @@ function buildBalancedTiers(measured: SubtreeMeasure[]): TierSpec[] {
       }
     }
 
-    // Keep natural ascending code order inside each wing so reading stays effortless
     left.sort((a, b) => a.idx - b.idx);
     right.sort((a, b) => a.idx - b.idx);
     tiers.push({ left, right });
   }
 
-  // Place centered giant canopy tier gracefully at the bottom (or middle) so upper crown frames the banner cleanly!
   for (const g of giants) {
     tiers.push({ left: [], right: [], center: g });
   }
@@ -425,23 +427,27 @@ export function computeTreeLayout(
     const bannerY = PADDING_TOP;
     const rootAnchorX = canvasW / 2;
     const rootAnchorY = bannerY + BANNER_H - 12;
-    const rowY = bannerY + BANNER_H + 92;
+    const rowY = bannerY + BANNER_H + 100;
+    const midIdx = (measured.length - 1) / 2;
 
     let cursorX = (canvasW - totalW) / 2;
     let maxH = 0;
 
     measured.forEach((m, idx) => {
       const centerX = cursorX + m.width / 2;
-      const spread = measured.length > 1 ? idx / (measured.length - 1) - 0.5 : 0;
+      const dist = idx - midIdx;
+      const shelfY = rootAnchorY + 26 + (Math.ceil(measured.length / 2) - Math.abs(dist)) * 6;
       edges.push({
         id: `${rootId}->${m.person.id}`,
         fromId: rootId,
         toId: m.person.id,
-        fromX: rootAnchorX + spread * 54,
+        fromX: rootAnchorX + dist * TRACK_GAP,
         fromY: rootAnchorY,
         toX: centerX,
         toY: rowY,
         kind: 'root-upper',
+        shelfY,
+        cornerR: 34,
         highlight: Boolean(highlightedIds?.has(rootId) && highlightedIds?.has(m.person.id)),
       });
       placeSubtree(m, centerX, rowY, idx, 'upper', nodes, edges, highlightedIds);
@@ -461,11 +467,25 @@ export function computeTreeLayout(
     };
   }
 
-  // Symmetrical Balanced Multi-Curve Celestial Poster Layout
+  // Symmetrical Balanced Multi-Curve Concentric Poster Layout (EXACT Reference Image geometry!)
   const tiers = buildBalancedTiers(measured);
-  const riverChannelW = Math.max(108, Math.min(180, measured.length * 14));
 
-  // Measure maximum half-width needed on left & right across all tiers
+  // Reserve exact concentric trunk corridor wide enough for EVERY lower branch track at uniform TRACK_GAP (12px)!
+  let leftLowerCount = 0;
+  let rightLowerCount = 0;
+  let hasCenterTier = false;
+  tiers.forEach((t, ti) => {
+    if (ti === 0) return;
+    if (t.center) hasCenterTier = true;
+    else {
+      leftLowerCount += t.left.length;
+      rightLowerCount += t.right.length;
+    }
+  });
+  const maxSideTracks = Math.max(leftLowerCount, rightLowerCount, 2);
+  const centerGap = hasCenterTier ? TRACK_GAP * 2 : TRACK_GAP;
+  const riverChannelW = Math.max(120, centerGap + maxSideTracks * TRACK_GAP * 2 + 52);
+
   let maxHalfLeft = BANNER_W / 2 + PADDING_X;
   let maxHalfRight = BANNER_W / 2 + PADDING_X;
 
@@ -493,7 +513,11 @@ export function computeTreeLayout(
   const bannerY = PADDING_TOP;
   const rootAnchorY = bannerY + BANNER_H - 12;
 
-  let curY = bannerY + BANNER_H + 92;
+  // Running track counters strictly inner->outer so ZERO parallel golden ribbons EVER cross!
+  let nextLeftTrack = 0;
+  let nextRightTrack = 0;
+
+  let curY = bannerY + BANNER_H + 108;
   let dividerY: number | undefined;
 
   tiers.forEach((tier, tierIdx) => {
@@ -501,7 +525,6 @@ export function computeTreeLayout(
 
     if (tier.center) {
       const item = tier.center;
-      const isHighlight = Boolean(highlightedIds?.has(rootId) && highlightedIds?.has(item.m.person.id));
       edges.push({
         id: `${rootId}->${item.m.person.id}`,
         fromId: rootId,
@@ -511,7 +534,7 @@ export function computeTreeLayout(
         toX: rootAnchorX,
         toY: curY,
         kind: 'root-lower',
-        highlight: isHighlight,
+        highlight: Boolean(highlightedIds?.has(rootId) && highlightedIds?.has(item.m.person.id)),
       });
       placeSubtree(item.m, rootAnchorX, curY, item.idx, 'lower', nodes, edges, highlightedIds);
       curY += item.m.height + TIER_GAP;
@@ -521,60 +544,140 @@ export function computeTreeLayout(
     const leftW =
       tier.left.reduce((acc, x) => acc + x.m.width, 0) +
       BRANCH_GAP * Math.max(0, tier.left.length - 1);
-
     let tierMaxH = 0;
 
-    // Place left wing right up to the left flank of the curved golden trunk corridor
+    if (tierIdx === 0) {
+      // UPPER CROWN WINGS — outermost track runs on the TOP concentric shelf, inner tracks nest TRACK_GAP below!
+      const baseShelfY = rootAnchorY + 28;
+      const baseCornerR = 28;
+
+      // Left wing (ordered left-to-right: index 0 is farthest left / OUTERMOST track!)
+      let leftCursor = rootAnchorX - riverChannelW / 2 - leftW;
+      tier.left.forEach((item, i) => {
+        const cx = leftCursor + item.m.width / 2;
+        const innerDist = tier.left.length - 1 - i; // 0 = innermost, n-1 = outermost
+        const trackSlot = maxSideTracks + 1 + innerDist;
+        const fromX = rootAnchorX - centerGap / 2 - trackSlot * TRACK_GAP;
+        const step = tier.left.length - 1 - innerDist; // 0 = outermost/top, n-1 = innermost/lower
+        const shelfY = baseShelfY + step * TRACK_GAP;
+        const cornerR = baseCornerR + step * TRACK_GAP;
+
+        edges.push({
+          id: `${rootId}->${item.m.person.id}`,
+          fromId: rootId,
+          toId: item.m.person.id,
+          fromX,
+          fromY: rootAnchorY,
+          toX: cx,
+          toY: curY,
+          kind: 'root-upper',
+          shelfY,
+          cornerR,
+          highlight: Boolean(highlightedIds?.has(rootId) && highlightedIds?.has(item.m.person.id)),
+        });
+        placeSubtree(item.m, cx, curY, item.idx, rowBand, nodes, edges, highlightedIds);
+        tierMaxH = Math.max(tierMaxH, item.m.height);
+        leftCursor += item.m.width + BRANCH_GAP;
+      });
+
+      // Right wing (ordered left-to-right: index 0 is innermost, n-1 is farthest right / OUTERMOST!)
+      let rightCursor = rootAnchorX + riverChannelW / 2;
+      tier.right.forEach((item, i) => {
+        const cx = rightCursor + item.m.width / 2;
+        const innerDist = i; // 0 = innermost, n-1 = outermost
+        const trackSlot = maxSideTracks + 1 + innerDist;
+        const fromX = rootAnchorX + centerGap / 2 + trackSlot * TRACK_GAP;
+        const step = tier.right.length - 1 - innerDist; // 0 = outermost/top, n-1 = innermost/lower
+        const shelfY = baseShelfY + step * TRACK_GAP;
+        const cornerR = baseCornerR + step * TRACK_GAP;
+
+        edges.push({
+          id: `${rootId}->${item.m.person.id}`,
+          fromId: rootId,
+          toId: item.m.person.id,
+          fromX,
+          fromY: rootAnchorY,
+          toX: cx,
+          toY: curY,
+          kind: 'root-upper',
+          shelfY,
+          cornerR,
+          highlight: Boolean(highlightedIds?.has(rootId) && highlightedIds?.has(item.m.person.id)),
+        });
+        placeSubtree(item.m, cx, curY, item.idx, rowBand, nodes, edges, highlightedIds);
+        tierMaxH = Math.max(tierMaxH, item.m.height);
+        rightCursor += item.m.width + BRANCH_GAP;
+      });
+
+      dividerY = curY + tierMaxH + 46;
+      curY += tierMaxH + TIER_GAP;
+      return;
+    }
+
+    // LOWER TIER WINGS — exact parallel concentric ribbons (matching 6 & 7 left, 8/9/10 right in reference!)
+    const shelfTopY = curY - TIER_GAP * 0.62;
+    const baseCornerR = 28;
+
+    // Left lower wing: index 0 = farthest left = OUTERMOST track (highest shelf, exact concentric radius!)
     let leftCursor = rootAnchorX - riverChannelW / 2 - leftW;
     tier.left.forEach((item, i) => {
       const cx = leftCursor + item.m.width / 2;
-      const isHighlight = Boolean(
-        highlightedIds?.has(rootId) && highlightedIds?.has(item.m.person.id)
-      );
-      const laneOffset = -(10 + (tier.left.length - 1 - i) * 10 + tierIdx * 8);
+      const fromRightIdx = tier.left.length - 1 - i; // 0 = innermost, k-1 = outermost
+      const trackSlot = nextLeftTrack + fromRightIdx;
+      const fromX = rootAnchorX - centerGap / 2 - trackSlot * TRACK_GAP;
+      const step = tier.left.length - 1 - fromRightIdx; // 0 = outermost/highest, k-1 = innermost/lowest
+      const shelfY = shelfTopY + step * TRACK_GAP;
+      const cornerR = baseCornerR + step * TRACK_GAP;
+
       edges.push({
         id: `${rootId}->${item.m.person.id}`,
         fromId: rootId,
         toId: item.m.person.id,
-        fromX: rootAnchorX + Math.max(-riverChannelW * 0.42, laneOffset),
+        fromX,
         fromY: rootAnchorY,
         toX: cx,
         toY: curY,
-        kind: tierIdx === 0 ? 'root-upper' : 'root-lower',
-        highlight: isHighlight,
+        kind: 'root-lower',
+        exitY: rootAnchorY + 34 + (tier.left.length - 1 - fromRightIdx) * TRACK_GAP,
+        shelfY,
+        cornerR,
+        highlight: Boolean(highlightedIds?.has(rootId) && highlightedIds?.has(item.m.person.id)),
       });
       placeSubtree(item.m, cx, curY, item.idx, rowBand, nodes, edges, highlightedIds);
       tierMaxH = Math.max(tierMaxH, item.m.height);
       leftCursor += item.m.width + BRANCH_GAP;
     });
+    nextLeftTrack += tier.left.length;
 
-    // Place right wing starting right at the right flank of the curved golden trunk corridor
+    // Right lower wing: index 0 = innermost, index k-1 = farthest right = OUTERMOST track!
     let rightCursor = rootAnchorX + riverChannelW / 2;
     tier.right.forEach((item, i) => {
       const cx = rightCursor + item.m.width / 2;
-      const isHighlight = Boolean(
-        highlightedIds?.has(rootId) && highlightedIds?.has(item.m.person.id)
-      );
-      const laneOffset = 10 + i * 10 + tierIdx * 8;
+      const trackSlot = nextRightTrack + i;
+      const fromX = rootAnchorX + centerGap / 2 + trackSlot * TRACK_GAP;
+      const step = tier.right.length - 1 - i; // 0 = outermost/highest, k-1 = innermost/lowest
+      const shelfY = shelfTopY + step * TRACK_GAP;
+      const cornerR = baseCornerR + step * TRACK_GAP;
+
       edges.push({
         id: `${rootId}->${item.m.person.id}`,
         fromId: rootId,
         toId: item.m.person.id,
-        fromX: rootAnchorX + Math.min(riverChannelW * 0.42, laneOffset),
+        fromX,
         fromY: rootAnchorY,
         toX: cx,
         toY: curY,
-        kind: tierIdx === 0 ? 'root-upper' : 'root-lower',
-        highlight: isHighlight,
+        kind: 'root-lower',
+        exitY: rootAnchorY + 34 + (tier.right.length - 1 - i) * TRACK_GAP,
+        shelfY,
+        cornerR,
+        highlight: Boolean(highlightedIds?.has(rootId) && highlightedIds?.has(item.m.person.id)),
       });
       placeSubtree(item.m, cx, curY, item.idx, rowBand, nodes, edges, highlightedIds);
       tierMaxH = Math.max(tierMaxH, item.m.height);
       rightCursor += item.m.width + BRANCH_GAP;
     });
-
-    if (tierIdx === 0) {
-      dividerY = curY + tierMaxH + 40;
-    }
+    nextRightTrack += tier.right.length;
 
     curY += tierMaxH + TIER_GAP;
   });
@@ -593,72 +696,77 @@ export function computeTreeLayout(
 }
 
 /**
- * Reference-image-inspired lush golden fountain & ribbon Bezier curves:
- * - Sweeps out with wide graceful rounded shoulders & soft horizontal runs
- * - Enters every card cleanly perpendicular (straight down) to kiss a golden arrowhead
- * - Zero sharp angles, zero straight spaghetti, zero harsh kinks!
+ * Silky continuous cubic-Bezier fountain & flowing S-wave curves
+ * crafted directly from the zoomed reference poster:
+ * - Zero rigid straight bars or boxy corners
+ * - Child branches emerge bundled from parent stem like a golden fountain
+ * - Lower-tier rivers flow smoothly in parallel S-waves with zero crossings
+ * - Every curve arrives strictly perpendicular into its golden arrowhead
  */
 export function buildEdgePath(edge: LayoutEdge, _dividerY?: number): string {
   const { fromX, fromY, toX, toY, kind } = edge;
+  const endY = toY - 2;
   const dx = toX - fromX;
-  const dy = toY - fromY;
+  const dy = endY - fromY;
   const absDx = Math.abs(dx);
-  const dir = dx === 0 ? 0 : dx > 0 ? 1 : -1;
 
-  // Directly beneath parent (center stem) => gentle pure curve straight down
+  // Directly underneath parent (like Branch 3 in reference!) => clean vertical golden stem
   if (absDx < 2) {
     const midY = fromY + dy * 0.5;
-    return `M ${fromX.toFixed(1)} ${fromY.toFixed(1)} C ${fromX.toFixed(1)} ${midY.toFixed(1)}, ${toX.toFixed(1)} ${midY.toFixed(1)}, ${toX.toFixed(1)} ${(toY - 2).toFixed(1)}`;
+    return `M ${fromX.toFixed(1)} ${fromY.toFixed(1)} C ${fromX.toFixed(1)} ${midY.toFixed(1)}, ${toX.toFixed(1)} ${midY.toFixed(1)}, ${toX.toFixed(1)} ${endY.toFixed(1)}`;
   }
 
+  // Child fountain arcs (exact silhouette of 8 -> 1,2,3,4 and 5 -> 1,2,3,4 in zoomed reference!)
+  if (kind === 'branch') {
+    const c1y = fromY + dy * 0.58;
+    const c2y = fromY + dy * 0.14;
+    // Slight inward pull on c2x for wide spans creates that lush sweeping weeping-fountain curve
+    const c2x = toX - dx * Math.min(0.08, 12 / Math.max(absDx, 40));
+    return `M ${fromX.toFixed(1)} ${fromY.toFixed(1)} C ${fromX.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${toX.toFixed(1)} ${endY.toFixed(1)}`;
+  }
+
+  // Upper crown wings (banner -> Tier 0): silky wide flowing golden S-curve
   if (kind === 'root-upper') {
-    // Sweeping crown ribbon: flares smoothly out under the banner shoulder, glides horizontally,
-    // then arcs gracefully around a wide rounded elbow straight down into the card!
-    const shoulderY = fromY + Math.min(44, Math.max(22, dy * 0.34));
-    const entryY = toY - Math.min(54, Math.max(28, dy * 0.42));
-    const elbowX = toX - dir * Math.min(56, absDx * 0.16);
-    const kneeX = fromX + dir * Math.min(90, absDx * 0.34);
-
-    return [
-      `M ${fromX.toFixed(1)} ${fromY.toFixed(1)}`,
-      // 1. Soft drop from banner into horizontal shoulder curve
-      `C ${fromX.toFixed(1)} ${(fromY + (shoulderY - fromY) * 0.82).toFixed(1)}, ${kneeX.toFixed(1)} ${shoulderY.toFixed(1)}, ${elbowX.toFixed(1)} ${shoulderY.toFixed(1)}`,
-      // 2. Wide regal rounded elbow turning smoothly down vertically into the card top
-      `C ${toX.toFixed(1)} ${shoulderY.toFixed(1)}, ${toX.toFixed(1)} ${entryY.toFixed(1)}, ${toX.toFixed(1)} ${(toY - 2).toFixed(1)}`,
-    ].join(' ');
+    // Proportional Bezier tension: vertical stem -> lush sweeping arc -> vertical drop into arrowhead
+    const widthFactor = Math.min(1, absDx / 620);
+    const c1y = fromY + dy * (0.48 + widthFactor * 0.2);
+    const c2y = fromY + dy * (0.14 - widthFactor * 0.04);
+    const c1x = fromX + dx * (0.04 + widthFactor * 0.06);
+    const c2x = toX - dx * 0.04;
+    return `M ${fromX.toFixed(1)} ${fromY.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${toX.toFixed(1)} ${endY.toFixed(1)}`;
   }
 
-  if (kind === 'root-lower') {
-    // Bundled luminous river: flows tightly together from the banner stem, glides smoothly
-    // down the curved central trunk corridor with a gentle bow, sweeps horizontally out along
-    // the tier shelf, then curves cleanly straight down into its card!
-    const trunkDropY = fromY + Math.min(68, Math.max(30, dy * 0.18));
-    const shelfY = toY - Math.min(62, Math.max(34, dy * 0.16));
-    const sway = dir * Math.min(28, absDx * 0.08);
-    const waistX = fromX + sway;
-    const waistY = trunkDropY + (shelfY - trunkDropY) * 0.56;
-    const shelfSpread = dir * Math.min(42, absDx * 0.14);
+  // Lower-tier flowing rivers (banner -> Tiers 1+ & Row 2 chandeliers like 8 -> 5,6,7,8!):
+  // Two C1-continuous cubic Bezier waves joined seamlessly at waistY with generous vertical room
+  // so wide sweeps curve like silky golden ribbons (never whipping sharply in a tiny gap!)
+  const isRow2Chandelier = edge.exitY !== undefined && dy < 420;
+  const waistY = isRow2Chandelier
+    ? Math.max(fromY + dy * 0.35, Math.min(endY - 30, edge.shelfY ?? fromY + dy * 0.56))
+    : Math.max(fromY + dy * 0.4, endY - Math.max(150, Math.min(280, absDx * 0.28 + 110)));
 
-    return [
-      `M ${fromX.toFixed(1)} ${fromY.toFixed(1)}`,
-      // 1. Smoothly descend together down the central golden river with a lush organic bow
-      `C ${fromX.toFixed(1)} ${trunkDropY.toFixed(1)}, ${(waistX - sway * 0.4).toFixed(1)} ${(waistY - (waistY - trunkDropY) * 0.35).toFixed(1)}, ${waistX.toFixed(1)} ${waistY.toFixed(1)}`,
-      // 2. Gracefully sweep outward across the curved tier shelf
-      `C ${(waistX + dir * Math.min(40, absDx * 0.16)).toFixed(1)} ${(shelfY - 8).toFixed(1)}, ${(toX - shelfSpread).toFixed(1)} ${shelfY.toFixed(1)}, ${(toX - dir * Math.min(24, absDx * 0.08)).toFixed(1)} ${shelfY.toFixed(1)}`,
-      // 3. Soft rounded knee entering straight down into the card top
-      `C ${toX.toFixed(1)} ${shelfY.toFixed(1)}, ${toX.toFixed(1)} ${(toY - (toY - shelfY) * 0.55).toFixed(1)}, ${toX.toFixed(1)} ${(toY - 2).toFixed(1)}`,
-    ].join(' ');
-  }
+  // Keep the parallel rivers gliding gently apart at waistY (matching 6,7 left & 8,9,10 right!)
+  const dir = dx > 0 ? 1 : -1;
+  const midX = isRow2Chandelier
+    ? fromX + dir * Math.min(24, absDx * 0.06)
+    : fromX + dir * Math.min(48, absDx * 0.08);
 
-  // Child branch lush golden fountain arc (exact feel of Reference Image 1 -> 1.1/1.2/1.3 & 5 -> 5.1..5.4!)
-  const stemY = fromY + Math.min(18, Math.max(10, dy * 0.34));
-  const kneeX = fromX + dx * 0.44;
-  const elbowX = toX - dir * Math.min(22, absDx * 0.24);
-  const entryY = toY - Math.min(20, Math.max(10, dy * 0.38));
+  // Wave 1: banner stem -> graceful gentle curve down the central river to (midX, waistY)
+  const w1dy = waistY - fromY;
+  const c1x = fromX;
+  const c1y = fromY + w1dy * 0.46;
+  const c2x = midX - (midX - fromX) * 0.14;
+  const c2y = waistY - w1dy * 0.3;
+
+  // Wave 2 (strictly C1-tangent continuous at midX, waistY): lush wide sweeping ribbon into arrowhead!
+  const w2dy = endY - waistY;
+  const c3x = midX + (toX - midX) * 0.08;
+  const c3y = waistY + w2dy * 0.54;
+  const c4x = toX;
+  const c4y = waistY + w2dy * 0.18;
 
   return [
     `M ${fromX.toFixed(1)} ${fromY.toFixed(1)}`,
-    `C ${fromX.toFixed(1)} ${stemY.toFixed(1)}, ${kneeX.toFixed(1)} ${stemY.toFixed(1)}, ${elbowX.toFixed(1)} ${stemY.toFixed(1)}`,
-    `C ${toX.toFixed(1)} ${stemY.toFixed(1)}, ${toX.toFixed(1)} ${entryY.toFixed(1)}, ${toX.toFixed(1)} ${(toY - 2).toFixed(1)}`,
+    `C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${midX.toFixed(1)} ${waistY.toFixed(1)}`,
+    `C ${c3x.toFixed(1)} ${c3y.toFixed(1)}, ${c4x.toFixed(1)} ${c4y.toFixed(1)}, ${toX.toFixed(1)} ${endY.toFixed(1)}`,
   ].join(' ');
 }

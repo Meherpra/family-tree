@@ -903,6 +903,23 @@ export const PersonInspector: React.FC<PersonInspectorProps> = ({
               </div>
             )}
 
+            {/* Quick jump button when this node is a cross-branch marriage link (e.g. 5.1.1 -> 1.1..1.4, 6.2.1.1 -> 6.1.1.1) */}
+            {(person.code === '5.1.1' || person.code === '6.2.1.1') && (() => {
+              const targetCode = person.code === '5.1.1' ? '1' : '6.1.1.1';
+              const target = Object.values(state.people).find((p) => p.code === targetCode);
+              if (!target) return null;
+              return (
+                <button
+                  type="button"
+                  className="btn-gold"
+                  style={{ width: '100%' }}
+                  onClick={() => onSelectPerson(target.id)}
+                >
+                  <ChevronRight size={15} /> Jump to {target.code}. {target.name}
+                </button>
+              );
+            })()}
+
             {/* Parent Jump Card */}
             {parent && (
               <div>
