@@ -101,7 +101,7 @@ function metaToRow(meta: TreeMeta): DbMetaRow {
     title: meta.title,
     subtitle: meta.subtitle,
     show_child_death: meta.showChildDeath,
-    theme: meta.theme ?? 'nebula-gold',
+    theme: meta.theme ?? 'emerald-aurora',
     updated_at: Date.now(),
   };
 }
@@ -112,7 +112,7 @@ function rowToMeta(r: DbMetaRow, fallback: TreeMeta): TreeMeta {
     subtitle: r.subtitle || fallback.subtitle,
     showChildDeath: r.show_child_death ?? fallback.showChildDeath,
     defaultExpandDepth: fallback.defaultExpandDepth,
-    theme: (r.theme as CosmicTheme) || fallback.theme || 'nebula-gold',
+    theme: (r.theme as CosmicTheme) || fallback.theme || 'emerald-aurora',
   };
 }
 
@@ -244,7 +244,7 @@ export function subscribeToCloudChanges(callbacks: {
             title: r.title,
             subtitle: r.subtitle,
             showChildDeath: r.show_child_death,
-            theme: (r.theme as CosmicTheme) || 'nebula-gold',
+            theme: (r.theme as CosmicTheme) || 'emerald-aurora',
           });
         }
       }

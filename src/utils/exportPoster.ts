@@ -55,7 +55,7 @@ export async function exportTreeAsPng(state: FamilyTreeState, layout: TreeLayout
   ctx.scale(scale, scale);
 
   // 1. Deep cosmic night sky gradient matched to selected theme
-  const theme = state.meta.theme ?? 'nebula-gold';
+  const theme = state.meta.theme ?? 'emerald-aurora';
   const themeBg: Record<string, [string, string, string, string]> = {
     'nebula-gold': ['#132448', '#0a1226', '#050811', 'rgba(255, 206, 102, 0.25)'],
     'emerald-aurora': ['#0c3238', '#061a1e', '#020809', 'rgba(130, 232, 198, 0.22)'],

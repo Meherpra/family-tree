@@ -5,7 +5,7 @@ create table if not exists public.family_meta (
   title text not null,
   subtitle text not null,
   show_child_death boolean not null default true,
-  theme text not null default 'nebula-gold',
+  theme text not null default 'emerald-aurora',
   updated_at bigint not null default (extract(epoch from now()) * 1000)::bigint
 );
 

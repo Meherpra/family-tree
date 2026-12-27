@@ -53,8 +53,8 @@ type SyncStatus = 'local' | 'syncing' | 'live' | 'error';
 const STORAGE_KEY = 'marni_family_tree_v1';
 
 const COSMIC_THEMES: { id: CosmicTheme; label: string; swatch: string }[] = [
-  { id: 'nebula-gold', label: 'Nebula Gold', swatch: 'linear-gradient(135deg,#18346e,#0b1328 60%,#d8a23c)' },
   { id: 'emerald-aurora', label: 'Emerald Aurora', swatch: 'linear-gradient(135deg,#146e68,#061c20 60%,#d0c86e)' },
+  { id: 'nebula-gold', label: 'Nebula Gold', swatch: 'linear-gradient(135deg,#18346e,#0b1328 60%,#d8a23c)' },
   { id: 'royal-crimson', label: 'Royal Velvet', swatch: 'linear-gradient(135deg,#7c214a,#1a0a1c 60%,#e8ae54)' },
   { id: 'obsidian', label: 'Pure Obsidian', swatch: 'linear-gradient(135deg,#172033,#04060b 65%,#b99242)' },
 ];
@@ -65,7 +65,13 @@ function loadInitialState(): FamilyTreeState {
     if (raw) {
       const parsed = JSON.parse(raw) as FamilyTreeState;
       if (parsed && parsed.people && parsed.rootId && parsed.people[parsed.rootId]) {
-        return parsed;
+        return {
+          ...parsed,
+          meta: {
+            ...parsed.meta,
+            theme: parsed.meta.theme ?? 'emerald-aurora',
+          },
+        };
       }
     }
   } catch {
@@ -74,27 +80,13 @@ function loadInitialState(): FamilyTreeState {
   return buildInitialTreeState();
 }
 
-function computePosterCollapsedIds(state: FamilyTreeState): Set<string> {
-  const next = new Set<string>();
-  for (const p of Object.values(state.people)) {
-    if (p.id === state.rootId) continue;
-    const depth = getGenerationDepth(state.people, p.id);
-    if (depth >= 2 && getChildren(state.people, p.id, true).length > 0) {
-      next.add(p.id);
-    }
-  }
-  return next;
-}
-
 export function App() {
   const [initial] = useState<FamilyTreeState>(loadInitialState);
   const [state, setState] = useState<FamilyTreeState>(initial);
   const [history, setHistory] = useState<HistorySnapshot[]>([]);
   const [viewMode, setViewMode] = useState<ViewMode>('celestial');
-  // Start in Image 2's crisp 2-row poster density; clicking any person or Expand All reveals deeper generations!
-  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() =>
-    computePosterCollapsedIds(initial)
-  );
+  // Show every single family member across all generations expanded by default on open
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [studioOpen, setStudioOpen] = useState<boolean>(false);
   const [studioParentId, setStudioParentId] = useState<string>('root');
@@ -772,7 +764,7 @@ export function App() {
     setTimeout(() => canvasRef.current?.fitToScreen(), 80);
   };
 
-  const activeTheme: CosmicTheme = state.meta.theme ?? 'nebula-gold';
+  const activeTheme: CosmicTheme = state.meta.theme ?? 'emerald-aurora';
 
   return (
     <div className="app-shell">

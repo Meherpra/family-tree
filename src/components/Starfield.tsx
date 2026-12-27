@@ -83,7 +83,7 @@ export const Starfield: React.FC<StarfieldProps> = ({ theme }) => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const pal = PALETTES[theme] ?? PALETTES['nebula-gold'];
+    const pal = PALETTES[theme] ?? PALETTES['emerald-aurora'];
 
     const renderBackdrop = () => {
       const width = window.innerWidth;
