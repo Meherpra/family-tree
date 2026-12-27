@@ -127,10 +127,15 @@ export async function exportTreeAsPng(state: FamilyTreeState, layout: TreeLayout
     ctx.stroke(path);
     ctx.restore();
 
-    // Terminal glowing dot
+    // Terminal glowing golden arrowhead
+    const aw = edge.kind === 'branch' ? 4.2 : 5.2;
+    const ah = edge.kind === 'branch' ? 6.8 : 8.5;
     ctx.beginPath();
-    ctx.arc(edge.toX, edge.toY - 2, 2.8, 0, Math.PI * 2);
-    ctx.fillStyle = '#fff3c4';
+    ctx.moveTo(edge.toX, edge.toY - 0.5);
+    ctx.lineTo(edge.toX - aw, edge.toY - 0.5 - ah);
+    ctx.lineTo(edge.toX + aw, edge.toY - 0.5 - ah);
+    ctx.closePath();
+    ctx.fillStyle = '#ffebb0';
     ctx.fill();
   }
 

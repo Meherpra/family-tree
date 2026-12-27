@@ -53,13 +53,13 @@ const EdgesLayer = React.memo<{
           <stop offset="100%" stopColor="#d99c2f" />
         </linearGradient>
         <linearGradient id="branchLowerGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#ffeaab" stopOpacity="0.92" />
-          <stop offset="50%" stopColor="#e6b044" stopOpacity="0.52" />
-          <stop offset="100%" stopColor="#fae09b" stopOpacity="0.92" />
+          <stop offset="0%" stopColor="#ffefba" stopOpacity="0.96" />
+          <stop offset="50%" stopColor="#f0bd52" stopOpacity="0.72" />
+          <stop offset="100%" stopColor="#ffe7a3" stopOpacity="0.96" />
         </linearGradient>
       </defs>
 
-      {/* Zero-filter layered golden glow — 30x faster on phones & zoomed desktop */}
+      {/* Zero-filter layered golden fiber glow matching reference poster */}
       <g>
         {edges.map((edge) => {
           const isLit = hasFocus
@@ -70,23 +70,26 @@ const EdgesLayer = React.memo<{
           const isDim = (hasFocus || hasSearch) && !isLit;
           if (isDim) return null;
 
+          const isRoot = edge.kind !== 'branch';
           return (
             <React.Fragment key={`h-${edge.id}`}>
               <path
                 d={edge.d}
                 fill="none"
-                stroke={isLit ? '#ffcf5c' : '#f0aa30'}
-                strokeWidth={isLit ? 12 : edge.kind === 'branch' ? 8 : 10}
+                stroke={isLit ? '#ffd666' : '#efaa32'}
+                strokeWidth={isLit ? (isRoot ? 15 : 11) : isRoot ? 12 : 8.5}
                 strokeLinecap="round"
-                opacity={isLit ? 0.16 : edge.kind === 'root-lower' ? 0.08 : 0.12}
+                strokeLinejoin="round"
+                opacity={isLit ? 0.19 : isRoot ? 0.14 : 0.11}
               />
               <path
                 d={edge.d}
                 fill="none"
-                stroke={isLit ? '#ffe082' : '#f4ba48'}
-                strokeWidth={isLit ? 6 : edge.kind === 'branch' ? 4 : 5}
+                stroke={isLit ? '#ffe899' : '#f5c258'}
+                strokeWidth={isLit ? (isRoot ? 7.5 : 5.5) : isRoot ? 5.6 : 4}
                 strokeLinecap="round"
-                opacity={isLit ? 0.34 : edge.kind === 'root-lower' ? 0.16 : 0.24}
+                strokeLinejoin="round"
+                opacity={isLit ? 0.42 : isRoot ? 0.3 : 0.24}
               />
             </React.Fragment>
           );
@@ -109,19 +112,21 @@ const EdgesLayer = React.memo<{
               fill="none"
               stroke={
                 isLit
-                  ? '#fff7d1'
+                  ? '#fff9dc'
                   : edge.kind === 'root-lower'
                     ? 'url(#branchLowerGrad)'
                     : 'url(#branchGoldGrad)'
               }
-              strokeWidth={isLit ? 2.6 : edge.kind === 'branch' ? 1.65 : 2.1}
+              strokeWidth={isLit ? 2.6 : edge.kind === 'branch' ? 1.7 : 2.3}
               strokeLinecap="round"
-              opacity={isDim ? 0.09 : isLit ? 1 : 0.94}
+              strokeLinejoin="round"
+              opacity={isDim ? 0.08 : isLit ? 1 : 0.96}
             />
           );
         })}
       </g>
 
+      {/* Crisp luminous golden arrowheads entering each card perpendicular */}
       <g>
         {edges.map((edge) => {
           const isLit = hasFocus
@@ -130,14 +135,16 @@ const EdgesLayer = React.memo<{
               ? searchMatchIds.has(edge.toId)
               : false;
           const isDim = (hasFocus || hasSearch) && !isLit;
+          const aw = edge.kind === 'branch' ? 4.2 : 5.2;
+          const ah = edge.kind === 'branch' ? 6.8 : 8.5;
+          const tx = edge.toX;
+          const ty = edge.toY - 0.5;
           return (
-            <circle
-              key={`dot-${edge.id}`}
-              cx={edge.toX}
-              cy={edge.toY - 1}
-              r={isLit ? 3.8 : 2.4}
-              fill={isLit ? '#fffbe6' : '#ffe59c'}
-              opacity={isDim ? 0.08 : 0.96}
+            <polygon
+              key={`arr-${edge.id}`}
+              points={`${tx},${ty} ${tx - aw},${ty - ah} ${tx + aw},${ty - ah}`}
+              fill={isLit ? '#fffbe6' : '#ffe9a8'}
+              opacity={isDim ? 0.08 : 0.98}
             />
           );
         })}

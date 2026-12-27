@@ -593,50 +593,72 @@ export function computeTreeLayout(
 }
 
 /**
- * 100% pure multi-curve cubic Bezier golden tendrils (ZERO straight line segments!).
- * Sweeps gently through reserved center channels with organic twin-arc flair.
+ * Reference-image-inspired lush golden fountain & ribbon Bezier curves:
+ * - Sweeps out with wide graceful rounded shoulders & soft horizontal runs
+ * - Enters every card cleanly perpendicular (straight down) to kiss a golden arrowhead
+ * - Zero sharp angles, zero straight spaghetti, zero harsh kinks!
  */
 export function buildEdgePath(edge: LayoutEdge, _dividerY?: number): string {
   const { fromX, fromY, toX, toY, kind } = edge;
   const dx = toX - fromX;
   const dy = toY - fromY;
+  const absDx = Math.abs(dx);
+  const dir = dx === 0 ? 0 : dx > 0 ? 1 : -1;
 
-  if (kind === 'root-lower') {
-    // Organic double-S golden vine: bows subtly down the trunk channel, then sweeps wide into target!
-    const dir = dx === 0 ? 0 : dx > 0 ? 1 : -1;
-    const midY = fromY + dy * 0.56;
-    const waistSway = dir * Math.min(26, Math.abs(dx) * 0.08);
-    const midX = fromX + waistSway;
-
-    // First graceful Bezier curve down the golden river channel (NO straight line!)
-    const c1x = fromX + dir * Math.min(18, Math.abs(dx) * 0.05);
-    const c1y = fromY + dy * 0.22;
-    const c2x = midX - waistSway * 0.35;
-    const c2y = midY - dy * 0.14;
-
-    // Second smooth S-curve fanning cleanly outward into the branch card
-    const c3x = midX + (toX - midX) * 0.52;
-    const c3y = midY + (toY - midY) * 0.12;
-    const c4x = toX;
-    const c4y = toY - Math.max(36, (toY - midY) * 0.52);
-
-    return [
-      `M ${fromX.toFixed(1)} ${fromY.toFixed(1)}`,
-      `C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${midX.toFixed(1)} ${midY.toFixed(1)}`,
-      `C ${c3x.toFixed(1)} ${c3y.toFixed(1)}, ${c4x.toFixed(1)} ${c4y.toFixed(1)}, ${toX.toFixed(1)} ${toY.toFixed(1)}`,
-    ].join(' ');
+  // Directly beneath parent (center stem) => gentle pure curve straight down
+  if (absDx < 2) {
+    const midY = fromY + dy * 0.5;
+    return `M ${fromX.toFixed(1)} ${fromY.toFixed(1)} C ${fromX.toFixed(1)} ${midY.toFixed(1)}, ${toX.toFixed(1)} ${midY.toFixed(1)}, ${toX.toFixed(1)} ${(toY - 2).toFixed(1)}`;
   }
 
   if (kind === 'root-upper') {
-    const c1y = fromY + Math.max(46, dy * 0.48);
-    const c2y = toY - Math.max(42, dy * 0.5);
-    const c1x = fromX + dx * 0.14;
-    const c2x = toX - dx * 0.06;
-    return `M ${fromX.toFixed(1)} ${fromY.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${toX.toFixed(1)} ${toY.toFixed(1)}`;
+    // Sweeping crown ribbon: flares smoothly out under the banner shoulder, glides horizontally,
+    // then arcs gracefully around a wide rounded elbow straight down into the card!
+    const shoulderY = fromY + Math.min(44, Math.max(22, dy * 0.34));
+    const entryY = toY - Math.min(54, Math.max(28, dy * 0.42));
+    const elbowX = toX - dir * Math.min(56, absDx * 0.16);
+    const kneeX = fromX + dir * Math.min(90, absDx * 0.34);
+
+    return [
+      `M ${fromX.toFixed(1)} ${fromY.toFixed(1)}`,
+      // 1. Soft drop from banner into horizontal shoulder curve
+      `C ${fromX.toFixed(1)} ${(fromY + (shoulderY - fromY) * 0.82).toFixed(1)}, ${kneeX.toFixed(1)} ${shoulderY.toFixed(1)}, ${elbowX.toFixed(1)} ${shoulderY.toFixed(1)}`,
+      // 2. Wide regal rounded elbow turning smoothly down vertically into the card top
+      `C ${toX.toFixed(1)} ${shoulderY.toFixed(1)}, ${toX.toFixed(1)} ${entryY.toFixed(1)}, ${toX.toFixed(1)} ${(toY - 2).toFixed(1)}`,
+    ].join(' ');
   }
 
-  // Child branch organic S-curve
-  const c1y = fromY + Math.max(20, dy * 0.52);
-  const c2y = toY - Math.max(20, dy * 0.5);
-  return `M ${fromX.toFixed(1)} ${fromY.toFixed(1)} C ${fromX.toFixed(1)} ${c1y.toFixed(1)}, ${toX.toFixed(1)} ${c2y.toFixed(1)}, ${toX.toFixed(1)} ${toY.toFixed(1)}`;
+  if (kind === 'root-lower') {
+    // Bundled luminous river: flows tightly together from the banner stem, glides smoothly
+    // down the curved central trunk corridor with a gentle bow, sweeps horizontally out along
+    // the tier shelf, then curves cleanly straight down into its card!
+    const trunkDropY = fromY + Math.min(68, Math.max(30, dy * 0.18));
+    const shelfY = toY - Math.min(62, Math.max(34, dy * 0.16));
+    const sway = dir * Math.min(28, absDx * 0.08);
+    const waistX = fromX + sway;
+    const waistY = trunkDropY + (shelfY - trunkDropY) * 0.56;
+    const shelfSpread = dir * Math.min(42, absDx * 0.14);
+
+    return [
+      `M ${fromX.toFixed(1)} ${fromY.toFixed(1)}`,
+      // 1. Smoothly descend together down the central golden river with a lush organic bow
+      `C ${fromX.toFixed(1)} ${trunkDropY.toFixed(1)}, ${(waistX - sway * 0.4).toFixed(1)} ${(waistY - (waistY - trunkDropY) * 0.35).toFixed(1)}, ${waistX.toFixed(1)} ${waistY.toFixed(1)}`,
+      // 2. Gracefully sweep outward across the curved tier shelf
+      `C ${(waistX + dir * Math.min(40, absDx * 0.16)).toFixed(1)} ${(shelfY - 8).toFixed(1)}, ${(toX - shelfSpread).toFixed(1)} ${shelfY.toFixed(1)}, ${(toX - dir * Math.min(24, absDx * 0.08)).toFixed(1)} ${shelfY.toFixed(1)}`,
+      // 3. Soft rounded knee entering straight down into the card top
+      `C ${toX.toFixed(1)} ${shelfY.toFixed(1)}, ${toX.toFixed(1)} ${(toY - (toY - shelfY) * 0.55).toFixed(1)}, ${toX.toFixed(1)} ${(toY - 2).toFixed(1)}`,
+    ].join(' ');
+  }
+
+  // Child branch lush golden fountain arc (exact feel of Reference Image 1 -> 1.1/1.2/1.3 & 5 -> 5.1..5.4!)
+  const stemY = fromY + Math.min(18, Math.max(10, dy * 0.34));
+  const kneeX = fromX + dx * 0.44;
+  const elbowX = toX - dir * Math.min(22, absDx * 0.24);
+  const entryY = toY - Math.min(20, Math.max(10, dy * 0.38));
+
+  return [
+    `M ${fromX.toFixed(1)} ${fromY.toFixed(1)}`,
+    `C ${fromX.toFixed(1)} ${stemY.toFixed(1)}, ${kneeX.toFixed(1)} ${stemY.toFixed(1)}, ${elbowX.toFixed(1)} ${stemY.toFixed(1)}`,
+    `C ${toX.toFixed(1)} ${stemY.toFixed(1)}, ${toX.toFixed(1)} ${entryY.toFixed(1)}, ${toX.toFixed(1)} ${(toY - 2).toFixed(1)}`,
+  ].join(' ');
 }
