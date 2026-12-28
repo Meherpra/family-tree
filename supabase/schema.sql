@@ -24,9 +24,13 @@ create table if not exists public.family_people (
   notes text,
   gender text,
   status text default 'living',
+  photo_url text,
   created_at bigint not null default (extract(epoch from now()) * 1000)::bigint,
   updated_at bigint not null default (extract(epoch from now()) * 1000)::bigint
 );
+
+-- Safe migration if table already exists from earlier setup:
+alter table public.family_people add column if not exists photo_url text;
 
 -- Enable Row Level Security with open family access (no login/account needed)
 alter table public.family_meta enable row level security;

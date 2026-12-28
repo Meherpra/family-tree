@@ -18,6 +18,8 @@ export interface Person {
   notes?: string;
   gender?: 'male' | 'female' | 'other' | '';
   status?: 'living' | 'deceased' | 'child_death';
+  /** Compressed base64 JPEG/WebP data URL or remote image URL */
+  photoUrl?: string;
   /** Custom label displayed above children row (e.g. "చదివిన అబ్బాయిలు:") */
   childrenLabel?: string;
   createdAt: number;

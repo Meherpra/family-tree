@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Edit3,
   Heart,
+  ImagePlus,
   MapPin,
   Mic,
   MicOff,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import { FamilyTreeState, Person } from '../types';
 import { useSpeechInput } from '../hooks/useSpeechInput';
+import { compressImageFile } from '../utils/imageUtils';
 import {
   getAncestors,
   getChildren,
@@ -29,8 +31,10 @@ import { parseVoiceUtterance } from '../utils/voiceParser';
 interface PersonInspectorProps {
   state: FamilyTreeState;
   personId: string;
+  initialEditMode?: boolean;
   onClose: () => void;
   onSelectPerson: (id: string) => void;
+  onOpenSpotlight: (id: string) => void;
   onAddChild: (
     parentId: string,
     data: { name: string; spouse?: string; englishName?: string; notes?: string }
@@ -46,8 +50,10 @@ type VoiceTarget = 'child' | 'spouseQuick' | 'editName' | 'editSpouse' | null;
 export const PersonInspector: React.FC<PersonInspectorProps> = ({
   state,
   personId,
+  initialEditMode = false,
   onClose,
   onSelectPerson,
+  onOpenSpotlight,
   onAddChild,
   onUpdatePerson,
   onUpdateMeta,
@@ -57,7 +63,7 @@ export const PersonInspector: React.FC<PersonInspectorProps> = ({
   const person = state.people[personId];
   const isRoot = personId === state.rootId;
 
-  const [isEditing, setIsEditing] = useState(false);
+  const [isEditing, setIsEditing] = useState(initialEditMode);
   const [quickPanel, setQuickPanel] = useState<'none' | 'child' | 'spouse'>('none');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -70,6 +76,9 @@ export const PersonInspector: React.FC<PersonInspectorProps> = ({
   const [editOccupation, setEditOccupation] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const [editPhoto, setEditPhoto] = useState<string | undefined>(undefined);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [editStatus, setEditStatus] = useState<Person['status']>('living');
   const [editParentId, setEditParentId] = useState<string>('');
   const [editBannerSubtitle, setEditBannerSubtitle] = useState(state.meta.subtitle);
@@ -107,7 +116,7 @@ export const PersonInspector: React.FC<PersonInspectorProps> = ({
 
   useEffect(() => {
     if (!person) return;
-    setIsEditing(false);
+    setIsEditing(initialEditMode);
     setConfirmDelete(false);
     setQuickPanel('none');
     setEditName(person.name);
@@ -118,6 +127,8 @@ export const PersonInspector: React.FC<PersonInspectorProps> = ({
     setEditOccupation(person.occupation ?? '');
     setEditPhone(person.phone ?? '');
     setEditNotes(person.notes ?? '');
+    setEditPhoto(person.photoUrl);
+    setPhotoError(null);
     setEditStatus(person.status ?? 'living');
     setEditParentId(person.parentId ?? '');
     setEditBannerSubtitle(state.meta.subtitle);
@@ -127,7 +138,7 @@ export const PersonInspector: React.FC<PersonInspectorProps> = ({
     setSpouseInput(person.spouse ?? '');
     speech.stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [personId]);
+  }, [personId, initialEditMode]);
 
   if (!person) return null;
 
@@ -145,10 +156,26 @@ export const PersonInspector: React.FC<PersonInspectorProps> = ({
       return a.code.localeCompare(b.code, undefined, { numeric: true });
     });
 
+  const handlePhotoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoBusy(true);
+    setPhotoError(null);
+    try {
+      const compressed = await compressImageFile(file, 720, 0.8);
+      setEditPhoto(compressed);
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : 'Could not load photo.');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
   const handleSaveEdit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editName.trim()) return;
-    onUpdatePerson(person.id, {
+    const patch: Partial<Person> = {
       name: editName.trim(),
       spouse: editSpouse.trim() || undefined,
       englishName: editEnglish.trim() || undefined,
@@ -159,7 +186,11 @@ export const PersonInspector: React.FC<PersonInspectorProps> = ({
       notes: editNotes.trim() || undefined,
       status: editStatus,
       parentId: isRoot ? null : editParentId || person.parentId,
-    });
+    };
+    if (editPhoto !== person.photoUrl) {
+      patch.photoUrl = editPhoto;
+    }
+    onUpdatePerson(person.id, patch);
     if (isRoot) {
       const title = editSpouse.trim()
         ? `${editName.trim()} - ${editSpouse.trim()}`
@@ -302,14 +333,32 @@ export const PersonInspector: React.FC<PersonInspectorProps> = ({
           </div>
         </div>
 
-        {/* Identity Row */}
+        {/* Identity Row (clickable photo opens Spotlight!) */}
+        {person.photoUrl && !isEditing && (
+          <button
+            type="button"
+            className="drawer-photo-hero"
+            onClick={() => onOpenSpotlight(person.id)}
+            title="Tap to open full-screen blurred spotlight"
+          >
+            <img src={person.photoUrl} alt={person.name} />
+            <span className="drawer-photo-hint">Tap to highlight</span>
+          </button>
+        )}
+
         <div style={{ display: 'flex', alignItems: 'center', gap: 13 }}>
-          <div
+          <button
+            type="button"
+            onClick={() => onOpenSpotlight(person.id)}
+            title="Open Spotlight view"
             style={{
               width: 50,
               height: 50,
               borderRadius: '50%',
               flexShrink: 0,
+              padding: 0,
+              overflow: 'hidden',
+              cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -324,8 +373,16 @@ export const PersonInspector: React.FC<PersonInspectorProps> = ({
               border: '2px solid rgba(255, 240, 195, 0.5)',
             }}
           >
-            {initialChar}
-          </div>
+            {person.photoUrl ? (
+              <img
+                src={person.photoUrl}
+                alt={person.name}
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              />
+            ) : (
+              initialChar
+            )}
+          </button>
 
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 2 }}>
@@ -433,6 +490,49 @@ export const PersonInspector: React.FC<PersonInspectorProps> = ({
       <div style={{ flex: 1, overflowY: 'auto', padding: '14px 18px 22px' }}>
         {isEditing ? (
           <form onSubmit={handleSaveEdit} style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+            {/* Photo Uploader (top 70% portrait on node card + full-screen spotlight!) */}
+            <div className="photo-uploader-card">
+              <div className="photo-uploader-preview">
+                {editPhoto ? (
+                  <img src={editPhoto} alt="Preview" />
+                ) : (
+                  <ImagePlus size={22} color="#e2b857" />
+                )}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="field-label" style={{ marginBottom: 4 }}>
+                  Person Photo (70% top card)
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <label className="btn-ghost" style={{ fontSize: 12, padding: '6px 10px', cursor: 'pointer' }}>
+                    <ImagePlus size={13} /> {photoBusy ? 'Compressing…' : editPhoto ? 'Change' : 'Add Photo'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      onChange={handlePhotoFile}
+                      disabled={photoBusy}
+                    />
+                  </label>
+                  {editPhoto && (
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      style={{ fontSize: 12, padding: '6px 10px', color: 'var(--danger)' }}
+                      onClick={() => setEditPhoto(undefined)}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                {photoError && (
+                  <div style={{ fontSize: 11, color: 'var(--danger)', marginTop: 4 }}>
+                    {photoError}
+                  </div>
+                )}
+              </div>
+            </div>
+
             <div>
               <label className="field-label">{isRoot ? 'Founder 1 Name' : 'పేరు (Name)'}</label>
               <div style={{ display: 'flex', gap: 6 }}>

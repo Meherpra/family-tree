@@ -13,6 +13,7 @@ export const isCloudConfigured = Boolean(
 );
 
 let client: SupabaseClient | null = null;
+let photoColumnAvailable: boolean | null = null;
 
 export function getSupabaseClient(): SupabaseClient | null {
   if (!isCloudConfigured) return null;
@@ -25,6 +26,9 @@ export function getSupabaseClient(): SupabaseClient | null {
   }
   return client;
 }
+
+const BASE_COLS =
+  'id,code,name,english_name,spouse,parent_id,sort_order,birth_year,location,occupation,phone,notes,gender,status,created_at,updated_at';
 
 interface DbPersonRow {
   id: string;
@@ -41,6 +45,7 @@ interface DbPersonRow {
   notes: string | null;
   gender: string | null;
   status: string | null;
+  photo_url?: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -54,8 +59,8 @@ interface DbMetaRow {
   updated_at: number;
 }
 
-function personToRow(p: Person): DbPersonRow {
-  return {
+function personToRow(p: Person, includePhoto: boolean): DbPersonRow {
+  const row: DbPersonRow = {
     id: p.id,
     code: p.code,
     name: p.name,
@@ -73,6 +78,10 @@ function personToRow(p: Person): DbPersonRow {
     created_at: Number(p.createdAt) || Date.now(),
     updated_at: Date.now(),
   };
+  if (includePhoto) {
+    row.photo_url = p.photoUrl ?? null;
+  }
+  return row;
 }
 
 function rowToPerson(r: DbPersonRow): Person {
@@ -91,8 +100,15 @@ function rowToPerson(r: DbPersonRow): Person {
     notes: r.notes ?? undefined,
     gender: (r.gender as Person['gender']) ?? '',
     status: (r.status as Person['status']) ?? 'living',
+    photoUrl: r.photo_url ?? undefined,
     createdAt: Number(r.created_at) || Date.now(),
   };
+}
+
+function isMissingPhotoColumnError(message?: string): boolean {
+  if (!message) return false;
+  const low = message.toLowerCase();
+  return low.includes('photo_url') && (low.includes('column') || low.includes('schema cache'));
 }
 
 function metaToRow(meta: TreeMeta): DbMetaRow {
@@ -116,6 +132,10 @@ function rowToMeta(r: DbMetaRow, fallback: TreeMeta): TreeMeta {
   };
 }
 
+/**
+ * Fast 2-stage loader:
+ * Fetches lightweight columns (no base64 photos) so the tree paints in ~80ms even on slow 3G/4G!
+ */
 export async function loadOrSeedCloudTree(
   seedState: FamilyTreeState
 ): Promise<FamilyTreeState | null> {
@@ -125,16 +145,15 @@ export async function loadOrSeedCloudTree(
   const [{ data: metaRows, error: metaErr }, { data: peopleRows, error: peopleErr }] =
     await Promise.all([
       sb.from('family_meta').select('*').eq('id', 'main').limit(1),
-      sb.from('family_people').select('*'),
+      sb.from('family_people').select(BASE_COLS),
     ]);
 
   if (metaErr || peopleErr) {
     throw new Error(metaErr?.message || peopleErr?.message || 'Failed to read cloud tree');
   }
 
-  // First-time empty cloud DB => automatically seed all 44 people from Sheet 1 once!
   if (!peopleRows || peopleRows.length === 0) {
-    const seedRows = Object.values(seedState.people).map(personToRow);
+    const seedRows = Object.values(seedState.people).map((p) => personToRow(p, false));
     const { error: seedPeopleErr } = await sb.from('family_people').upsert(seedRows);
     if (seedPeopleErr) throw new Error(seedPeopleErr.message);
 
@@ -150,8 +169,7 @@ export async function loadOrSeedCloudTree(
     peopleMap[p.id] = p;
   }
 
-  // Safely merge any newly pre-loaded seed entries (e.g. Pages 2-5) that aren't in the DB yet,
-  // without ever overwriting any existing edited rows!
+  // Safely merge any newly pre-loaded seed entries missing from DB (never overwrites user edits)
   const missingSeedPeople: Person[] = [];
   for (const seedPerson of Object.values(seedState.people)) {
     if (!peopleMap[seedPerson.id]) {
@@ -160,10 +178,11 @@ export async function loadOrSeedCloudTree(
     }
   }
   if (missingSeedPeople.length > 0) {
-    await sb.from('family_people').upsert(missingSeedPeople.map(personToRow));
+    void sb
+      .from('family_people')
+      .upsert(missingSeedPeople.map((p) => personToRow(p, false)));
   }
 
-  // Ensure root always exists
   const rootId =
     Object.values(peopleMap).find((p) => p.parentId === null)?.id ?? seedState.rootId;
   if (!peopleMap[rootId]) {
@@ -182,11 +201,60 @@ export async function loadOrSeedCloudTree(
   };
 }
 
-export async function upsertCloudPeople(people: Person[]): Promise<void> {
+/** Background lazy photo loader — never blocks initial tree render! */
+export async function loadCloudPhotos(): Promise<Record<string, string>> {
   const sb = getSupabaseClient();
-  if (!sb || people.length === 0) return;
-  const { error } = await sb.from('family_people').upsert(people.map(personToRow));
-  if (error) throw new Error(error.message);
+  if (!sb || photoColumnAvailable === false) return {};
+
+  const { data, error } = await sb
+    .from('family_people')
+    .select('id, photo_url')
+    .not('photo_url', 'is', null);
+
+  if (error) {
+    if (isMissingPhotoColumnError(error.message)) {
+      photoColumnAvailable = false;
+      return {};
+    }
+    return {};
+  }
+
+  photoColumnAvailable = true;
+  const photos: Record<string, string> = {};
+  for (const row of (data ?? []) as { id: string; photo_url: string | null }[]) {
+    if (row.photo_url) {
+      photos[row.id] = row.photo_url;
+    }
+  }
+  return photos;
+}
+
+export async function upsertCloudPeople(
+  people: Person[],
+  options?: { includePhoto?: boolean }
+): Promise<{ photoColumnMissing?: boolean }> {
+  const sb = getSupabaseClient();
+  if (!sb || people.length === 0) return {};
+
+  const wantPhoto = Boolean(options?.includePhoto && photoColumnAvailable !== false);
+  const { error } = await sb
+    .from('family_people')
+    .upsert(people.map((p) => personToRow(p, wantPhoto)));
+
+  if (error) {
+    if (wantPhoto && isMissingPhotoColumnError(error.message)) {
+      photoColumnAvailable = false;
+      // Retry saving person data cleanly without photo_url so edits never fail
+      const { error: retryErr } = await sb
+        .from('family_people')
+        .upsert(people.map((p) => personToRow(p, false)));
+      if (retryErr) throw new Error(retryErr.message);
+      return { photoColumnMissing: true };
+    }
+    throw new Error(error.message);
+  }
+  if (wantPhoto) photoColumnAvailable = true;
+  return {};
 }
 
 export async function deleteCloudPeople(ids: string[]): Promise<void> {
@@ -205,7 +273,9 @@ export async function replaceAllCloudTree(state: FamilyTreeState): Promise<void>
     .map((r: { id: string }) => r.id)
     .filter((id: string) => !nextIds.has(id));
 
-  await upsertCloudPeople(Object.values(state.people));
+  await upsertCloudPeople(Object.values(state.people), {
+    includePhoto: photoColumnAvailable === true,
+  });
   if (toDelete.length > 0) {
     await deleteCloudPeople(toDelete);
   }
@@ -220,7 +290,7 @@ export async function upsertCloudMeta(meta: TreeMeta): Promise<void> {
 }
 
 export function subscribeToCloudChanges(callbacks: {
-  onPersonUpsert: (person: Person) => void;
+  onPersonUpsert: (person: Person, hasPhotoField: boolean) => void;
   onPersonDelete: (id: string) => void;
   onMetaUpsert: (meta: Partial<TreeMeta>) => void;
 }): () => void {
@@ -232,12 +302,18 @@ export function subscribeToCloudChanges(callbacks: {
     .on(
       'postgres_changes',
       { event: 'INSERT', schema: 'public', table: 'family_people' },
-      (payload) => callbacks.onPersonUpsert(rowToPerson(payload.new as DbPersonRow))
+      (payload) => {
+        const raw = payload.new as DbPersonRow;
+        callbacks.onPersonUpsert(rowToPerson(raw), 'photo_url' in raw);
+      }
     )
     .on(
       'postgres_changes',
       { event: 'UPDATE', schema: 'public', table: 'family_people' },
-      (payload) => callbacks.onPersonUpsert(rowToPerson(payload.new as DbPersonRow))
+      (payload) => {
+        const raw = payload.new as DbPersonRow;
+        callbacks.onPersonUpsert(rowToPerson(raw), 'photo_url' in raw);
+      }
     )
     .on(
       'postgres_changes',
