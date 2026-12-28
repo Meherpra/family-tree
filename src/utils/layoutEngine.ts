@@ -428,16 +428,20 @@ export function computeTreeLayout(
   const nodes: LayoutNode[] = [];
   const edges: LayoutEdge[] = [];
 
+  const rootHasPhoto = Boolean(people[rootId]?.photoUrl);
+  const rootPhotoSpace = rootHasPhoto ? 156 : 0;
+  const effectiveBannerTop = PADDING_TOP + rootPhotoSpace;
+
   if (topChildren.length === 0) {
     const w = Math.max(900, BANNER_W + PADDING_X * 2);
-    const h = 420;
+    const h = 420 + rootPhotoSpace;
     return {
       nodes,
       edges,
       width: w,
       height: h,
       bannerX: (w - BANNER_W) / 2,
-      bannerY: PADDING_TOP,
+      bannerY: effectiveBannerTop,
       bannerW: BANNER_W,
       bannerH: BANNER_H,
     };
@@ -454,7 +458,7 @@ export function computeTreeLayout(
       measured.reduce((acc, m) => acc + m.width, 0) + BRANCH_GAP * (measured.length - 1);
     const canvasW = Math.max(1280, BANNER_W + 240, totalW + PADDING_X * 2);
     const bannerX = (canvasW - BANNER_W) / 2;
-    const bannerY = PADDING_TOP;
+    const bannerY = effectiveBannerTop;
     const rootAnchorX = canvasW / 2;
     const rootAnchorY = bannerY + BANNER_H - 12;
     const rowY = bannerY + BANNER_H + 100;
@@ -540,7 +544,7 @@ export function computeTreeLayout(
   const canvasW = Math.max(1480, symmetricHalf * 2);
   const rootAnchorX = canvasW / 2;
   const bannerX = rootAnchorX - BANNER_W / 2;
-  const bannerY = PADDING_TOP;
+  const bannerY = effectiveBannerTop;
   const rootAnchorY = bannerY + BANNER_H - 12;
 
   // Running track counters strictly inner->outer so ZERO parallel golden ribbons EVER cross!

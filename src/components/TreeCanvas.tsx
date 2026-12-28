@@ -403,16 +403,85 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
       }
 
       // =====================================================================
-      // 2. Royal Double-Ribbon Banner (only drawn when intersecting viewport)
+      // 2. Royal Double-Ribbon Banner (+ FULL root founder photo sitting flush on top!)
       // =====================================================================
       const bx = lay.bannerX;
       const by = lay.bannerY;
       const bw = lay.bannerW;
       const bh = lay.bannerH;
-      if (bx + bw >= visMinX && bx <= visMaxX && by + bh >= visMinY && by <= visMaxY) {
+      const rootPhoto = st.people[st.rootId]?.photoUrl;
+      const rootPhotoMaxH = 152;
+      const rootPhotoTopBound = rootPhoto ? by + 10 - rootPhotoMaxH - 6 : by;
+
+      if (bx + bw >= visMinX && bx <= visMaxX && by + bh >= visMinY && rootPhotoTopBound <= visMaxY) {
         const bannerDim = hasSearch && !sIds.has(st.rootId);
         ctx.save();
         if (bannerDim) ctx.globalAlpha = 0.25;
+
+        // Draw root founder's FULL portrait (100% visible, aspect-preserved, zero crop!)
+        // resting with its BOTTOM EDGE flush on the upper border of the golden name ribbon (by + 10)!
+        if (rootPhoto) {
+          const rImg = getDecodedImage(rootPhoto);
+          if (rImg) {
+            const maxW = 240;
+            const maxH = 150;
+            const fit = Math.min(maxW / rImg.naturalWidth, maxH / rImg.naturalHeight);
+            const drawW = Math.max(64, Math.round(rImg.naturalWidth * fit));
+            const drawH = Math.max(64, Math.round(rImg.naturalHeight * fit));
+            const frameX = Math.round(bx + (bw - drawW) / 2);
+            // Bottom edge touches exact top edge of golden name box (by + 10)
+            const frameBottomY = by + 10;
+            const frameY = frameBottomY - drawH;
+
+            // Subtle warm golden aura softly behind the portrait
+            if (!isLowLOD) {
+              const aura = ctx.createRadialGradient(
+                bx + bw / 2,
+                frameY + drawH * 0.52,
+                10,
+                bx + bw / 2,
+                frameY + drawH * 0.52,
+                Math.max(drawW, drawH) * 0.78
+              );
+              aura.addColorStop(0, 'rgba(250, 224, 140, 0.34)');
+              aura.addColorStop(1, 'rgba(250, 224, 140, 0)');
+              ctx.fillStyle = aura;
+              ctx.beginPath();
+              ctx.arc(bx + bw / 2, frameY + drawH * 0.52, Math.max(drawW, drawH) * 0.78, 0, Math.PI * 2);
+              ctx.fill();
+            }
+
+            // Rounded top corners, flat flush bottom sitting cleanly on the golden ribbon border!
+            const rr = 14;
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(frameX + rr, frameY);
+            ctx.lineTo(frameX + drawW - rr, frameY);
+            ctx.quadraticCurveTo(frameX + drawW, frameY, frameX + drawW, frameY + rr);
+            ctx.lineTo(frameX + drawW, frameBottomY);
+            ctx.lineTo(frameX, frameBottomY);
+            ctx.lineTo(frameX, frameY + rr);
+            ctx.quadraticCurveTo(frameX, frameY, frameX + rr, frameY);
+            ctx.closePath();
+            ctx.fillStyle = '#0e131e';
+            ctx.fill();
+            ctx.clip();
+            ctx.drawImage(rImg, frameX, frameY, drawW, drawH);
+            ctx.restore();
+
+            // Crisp antique-gold portrait border touching the ribbon top border flush
+            ctx.beginPath();
+            ctx.moveTo(frameX, frameBottomY);
+            ctx.lineTo(frameX, frameY + rr);
+            ctx.quadraticCurveTo(frameX, frameY, frameX + rr, frameY);
+            ctx.lineTo(frameX + drawW - rr, frameY);
+            ctx.quadraticCurveTo(frameX + drawW, frameY, frameX + drawW, frameY + rr);
+            ctx.lineTo(frameX + drawW, frameBottomY);
+            ctx.strokeStyle = selId === st.rootId ? '#fff5ce' : '#f2ce74';
+            ctx.lineWidth = selId === st.rootId ? 3 : 2.2;
+            ctx.stroke();
+          }
+        }
 
         // Left & right ribbon scroll tails
         ctx.fillStyle = '#9a6e1f';
@@ -456,7 +525,7 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
         ctx.textBaseline = 'middle';
         ctx.fillText(st.meta.title, bx + bw / 2, by + 45, bw - 56);
 
-        // Dark gold-trimmed subtitle plaque (renders root founder's photo subtly at 40% behind text if set!)
+        // Dark gold-trimmed subtitle plaque (clean solid obsidian gold look — full portrait shines above!)
         const pw = 236;
         const px = bx + (bw - pw) / 2;
         const py = by + 74;
@@ -466,40 +535,6 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
         drawRoundedRect(ctx, px, py, pw, 52, 12);
         ctx.fillStyle = pGrad;
         ctx.fill();
-
-        const rootPhoto = st.people[st.rootId]?.photoUrl;
-        if (rootPhoto) {
-          const rImg = getDecodedImage(rootPhoto);
-          if (rImg) {
-            ctx.save();
-            drawRoundedRect(ctx, px + 1, py + 1, pw - 2, 50, 11);
-            ctx.clip();
-            const imgAspect = rImg.naturalWidth / rImg.naturalHeight;
-            const boxAspect = (pw - 2) / 50;
-            let sw = rImg.naturalWidth;
-            let sh = rImg.naturalHeight;
-            let sx = 0;
-            let sy = 0;
-            if (imgAspect > boxAspect) {
-              sw = rImg.naturalHeight * boxAspect;
-              sx = (rImg.naturalWidth - sw) / 2;
-            } else {
-              sh = rImg.naturalWidth / boxAspect;
-              sy = Math.max(0, (rImg.naturalHeight - sh) * 0.2);
-            }
-            ctx.globalAlpha = bannerDim ? 0.1 : 0.4;
-            ctx.drawImage(rImg, sx, sy, sw, sh, px + 1, py + 1, pw - 2, 50);
-            ctx.globalAlpha = bannerDim ? 0.25 : 1;
-            const scrim = ctx.createRadialGradient(bx + bw / 2, py + 26, 8, bx + bw / 2, py + 26, pw * 0.56);
-            scrim.addColorStop(0, 'rgba(16, 12, 6, 0.55)');
-            scrim.addColorStop(1, 'rgba(16, 12, 6, 0.2)');
-            ctx.fillStyle = scrim;
-            ctx.fillRect(px + 1, py + 1, pw - 2, 50);
-            ctx.restore();
-          }
-        }
-
-        drawRoundedRect(ctx, px, py, pw, 52, 12);
         ctx.strokeStyle = selId === st.rootId ? '#fff3c4' : '#e2b857';
         ctx.lineWidth = selId === st.rootId ? 3 : 2;
         ctx.stroke();
@@ -993,7 +1028,19 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
         }
       }
 
-      // 2. Check royal banner
+      // 2. Check root portrait right above the banner (tapping opens full-screen Spotlight!)
+      const rootPhoto = st.people[st.rootId]?.photoUrl;
+      if (rootPhoto) {
+        const photoW = 240;
+        const photoH = 152;
+        const px = lay.bannerX + (lay.bannerW - photoW) / 2;
+        const py = lay.bannerY + 10 - photoH;
+        if (wx >= px && wx <= px + photoW && wy >= py && wy <= lay.bannerY + 10) {
+          return { kind: 'photo' as const, id: st.rootId };
+        }
+      }
+
+      // 3. Check royal banner
       if (
         wx >= lay.bannerX &&
         wx <= lay.bannerX + lay.bannerW &&
