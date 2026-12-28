@@ -41,9 +41,6 @@ interface CachedNode {
   lines: string[];
   label: string;
   hasPhoto: boolean;
-  photoH: number;
-  textAreaTop: number;
-  textAreaH: number;
 }
 
 function drawRoundedRect(
@@ -63,26 +60,6 @@ function drawRoundedRect(
   ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
   ctx.lineTo(x + rr, y + h);
   ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
-  ctx.lineTo(x, y + rr);
-  ctx.quadraticCurveTo(x, y, x + rr, y);
-  ctx.closePath();
-}
-
-function drawRoundedTopRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  const rr = Math.min(r, w / 2, h);
-  ctx.beginPath();
-  ctx.moveTo(x + rr, y);
-  ctx.lineTo(x + w - rr, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
-  ctx.lineTo(x + w, y + h);
-  ctx.lineTo(x, y + h);
   ctx.lineTo(x, y + rr);
   ctx.quadraticCurveTo(x, y, x + rr, y);
   ctx.closePath();
@@ -243,13 +220,9 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
         const p = node.person;
         const label = p.spouse ? `${p.code}. ${p.name} / ${p.spouse}` : `${p.code}. ${p.name}`;
         const hasPhoto = Boolean(p.photoUrl);
-        // Exact 70% top photo / 30% bottom details split when person has an image!
-        const photoH = hasPhoto ? Math.round(node.height * 0.7) : 0;
-        const textAreaTop = hasPhoto ? photoH : 0;
-        const textAreaH = node.height - textAreaTop;
         const fontSize = node.depth === 1 ? 12.2 : 11;
         const maxW = Math.max(40, node.width - 14);
-        const maxLines = hasPhoto ? 2 : node.depth === 1 ? 3 : 4;
+        const maxLines = node.depth === 1 ? 3 : 4;
         let lines = [label];
         if (mctx) {
           mctx.font = `${node.depth === 1 ? 600 : 500} ${fontSize}px "Noto Sans Telugu", "Inter", sans-serif`;
@@ -260,9 +233,6 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
           lines,
           label,
           hasPhoto,
-          photoH,
-          textAreaTop,
-          textAreaH,
         };
       });
     }, [layout.nodes]);
@@ -486,7 +456,7 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
         ctx.textBaseline = 'middle';
         ctx.fillText(st.meta.title, bx + bw / 2, by + 45, bw - 56);
 
-        // Dark gold-trimmed subtitle plaque
+        // Dark gold-trimmed subtitle plaque (renders root founder's photo subtly at 40% behind text if set!)
         const pw = 236;
         const px = bx + (bw - pw) / 2;
         const py = by + 74;
@@ -496,6 +466,40 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
         drawRoundedRect(ctx, px, py, pw, 52, 12);
         ctx.fillStyle = pGrad;
         ctx.fill();
+
+        const rootPhoto = st.people[st.rootId]?.photoUrl;
+        if (rootPhoto) {
+          const rImg = getDecodedImage(rootPhoto);
+          if (rImg) {
+            ctx.save();
+            drawRoundedRect(ctx, px + 1, py + 1, pw - 2, 50, 11);
+            ctx.clip();
+            const imgAspect = rImg.naturalWidth / rImg.naturalHeight;
+            const boxAspect = (pw - 2) / 50;
+            let sw = rImg.naturalWidth;
+            let sh = rImg.naturalHeight;
+            let sx = 0;
+            let sy = 0;
+            if (imgAspect > boxAspect) {
+              sw = rImg.naturalHeight * boxAspect;
+              sx = (rImg.naturalWidth - sw) / 2;
+            } else {
+              sh = rImg.naturalWidth / boxAspect;
+              sy = Math.max(0, (rImg.naturalHeight - sh) * 0.2);
+            }
+            ctx.globalAlpha = bannerDim ? 0.1 : 0.4;
+            ctx.drawImage(rImg, sx, sy, sw, sh, px + 1, py + 1, pw - 2, 50);
+            ctx.globalAlpha = bannerDim ? 0.25 : 1;
+            const scrim = ctx.createRadialGradient(bx + bw / 2, py + 26, 8, bx + bw / 2, py + 26, pw * 0.56);
+            scrim.addColorStop(0, 'rgba(16, 12, 6, 0.55)');
+            scrim.addColorStop(1, 'rgba(16, 12, 6, 0.2)');
+            ctx.fillStyle = scrim;
+            ctx.fillRect(px + 1, py + 1, pw - 2, 50);
+            ctx.restore();
+          }
+        }
+
+        drawRoundedRect(ctx, px, py, pw, 52, 12);
         ctx.strokeStyle = selId === st.rootId ? '#fff3c4' : '#e2b857';
         ctx.lineWidth = selId === st.rootId ? 3 : 2;
         ctx.stroke();
@@ -599,18 +603,17 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
         ctx.stroke();
         if (isDeceasedChild) ctx.setLineDash([]);
 
-        // Top 70% Photo Portrait (when person has an image!)
+        // Subtle 40% photo backdrop right behind the name itself!
         if (cn.hasPhoto && p.photoUrl) {
-          const photoH = cn.photoH;
           const img = getDecodedImage(p.photoUrl);
-          ctx.save();
-          drawRoundedTopRect(ctx, n.x + 1, n.y + 1, n.width - 2, photoH - 1, 8);
-          ctx.clip();
-
           if (img) {
-            // Cover-crop cleanly centered (bias slightly upper-center for faces!)
+            ctx.save();
+            drawRoundedRect(ctx, n.x + 1, n.y + 1, n.width - 2, n.height - 2, 8);
+            ctx.clip();
+
+            // Cover-crop biased slightly upward so faces frame nicely behind the name
             const imgAspect = img.naturalWidth / img.naturalHeight;
-            const boxAspect = (n.width - 2) / Math.max(photoH - 1, 1);
+            const boxAspect = (n.width - 2) / Math.max(n.height - 2, 1);
             let sw = img.naturalWidth;
             let sh = img.naturalHeight;
             let sx = 0;
@@ -622,44 +625,69 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
               sh = img.naturalWidth / boxAspect;
               sy = Math.max(0, (img.naturalHeight - sh) * 0.22);
             }
-            ctx.drawImage(img, sx, sy, sw, sh, n.x + 1, n.y + 1, n.width - 2, photoH - 1);
-          } else {
-            ctx.fillStyle = '#1b2333';
-            ctx.fillRect(n.x + 1, n.y + 1, n.width - 2, photoH - 1);
+
+            // Exactly 40% photo opacity right behind the card's name!
+            const prevAlpha = ctx.globalAlpha;
+            ctx.globalAlpha = prevAlpha * 0.4;
+            ctx.drawImage(img, sx, sy, sw, sh, n.x + 1, n.y + 1, n.width - 2, n.height - 2);
+            ctx.globalAlpha = prevAlpha;
+
+            // Gentle dark scrim directly behind the letters for razor-sharp Telugu contrast
+            const scrim = ctx.createRadialGradient(
+              n.x + n.width / 2,
+              n.y + n.height / 2,
+              6,
+              n.x + n.width / 2,
+              n.y + n.height / 2,
+              Math.max(n.width, n.height) * 0.68
+            );
+            scrim.addColorStop(0, isSelected ? 'rgba(42, 30, 10, 0.56)' : 'rgba(10, 14, 22, 0.56)');
+            scrim.addColorStop(1, isSelected ? 'rgba(42, 30, 10, 0.2)' : 'rgba(10, 14, 22, 0.16)');
+            ctx.fillStyle = scrim;
+            ctx.fillRect(n.x + 1, n.y + 1, n.width - 2, n.height - 2);
+            ctx.restore();
           }
-
-          // Subtle bottom gradient fade blending photo into bottom 30% details strip
-          const fade = ctx.createLinearGradient(0, n.y + photoH - 22, 0, n.y + photoH);
-          fade.addColorStop(0, 'rgba(19, 23, 34, 0)');
-          fade.addColorStop(1, isSelected ? 'rgba(59, 43, 18, 0.92)' : 'rgba(19, 23, 34, 0.92)');
-          ctx.fillStyle = fade;
-          ctx.fillRect(n.x + 1, n.y + photoH - 22, n.width - 2, 22);
-          ctx.restore();
-
-          // Gold hairline divider separating 70% photo from 30% name strip
-          ctx.beginPath();
-          ctx.moveTo(n.x + 1, n.y + photoH);
-          ctx.lineTo(n.x + n.width - 1, n.y + photoH);
-          ctx.strokeStyle = 'rgba(226, 184, 87, 0.45)';
-          ctx.lineWidth = 1;
-          ctx.stroke();
         }
 
-        // Crisp Telugu text inside bottom 30% (or full card when no photo)
+        // Crisp Telugu text centered cleanly over the 40% portrait backdrop
         if (!isLowLOD) {
           const fontSize = n.depth === 1 ? 12.2 : 11;
-          const lineH = fontSize * 1.26;
+          const lineH = fontSize * 1.28;
           ctx.font = `${n.depth === 1 ? 600 : 500} ${fontSize}px "Noto Sans Telugu", "Inter", sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillStyle = isDeceasedChild ? '#9e9789' : '#f6f0e1';
 
           const totalTextH = cn.lines.length * lineH;
-          const startY =
-            n.y + cn.textAreaTop + (cn.textAreaH - totalTextH) / 2 + lineH / 2 + 0.5;
+          const startY = n.y + (n.height - totalTextH) / 2 + lineH / 2 + 0.5;
           const cx = n.x + n.width / 2;
+
+          // Whisper-subtle dark text shadow when text sits over a photo backdrop
+          if (cn.hasPhoto) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+            for (let li = 0; li < cn.lines.length; li++) {
+              ctx.fillText(cn.lines[li], cx, startY + li * lineH + 1, n.width - 12);
+            }
+          }
+
+          ctx.fillStyle = isDeceasedChild ? '#9e9789' : '#faf4e6';
           for (let li = 0; li < cn.lines.length; li++) {
-            ctx.fillText(cn.lines[li], cx, startY + li * lineH, n.width - 10);
+            ctx.fillText(cn.lines[li], cx, startY + li * lineH, n.width - 12);
+          }
+
+          // Tiny golden camera/spotlight badge (top-left) so clicking it pops out the 70% full-screen Spotlight!
+          if (cn.hasPhoto) {
+            const ix = n.x + 10;
+            const iy = n.y + 10;
+            ctx.beginPath();
+            ctx.arc(ix, iy, 6.5, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(10, 14, 22, 0.8)';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(250, 224, 146, 0.82)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.fillStyle = '#fae3a2';
+            ctx.font = '700 8px "Inter", sans-serif';
+            ctx.fillText('⤢', ix, iy + 0.5);
           }
         }
 
@@ -956,9 +984,9 @@ export const TreeCanvas = React.forwardRef<TreeCanvasHandle, TreeCanvasProps>(
           }
         }
 
-        // Check card body (photo top 70% opens Spotlight pop-out!)
+        // Check card body (top-left spotlight badge opens 70% blurred pop-out!)
         if (wx >= n.x && wx <= n.x + n.width && wy >= n.y && wy <= n.y + n.height) {
-          if (cn.hasPhoto && wy <= n.y + cn.photoH) {
+          if (cn.hasPhoto && viewRef.current.scale >= 0.22 && Math.hypot(wx - (n.x + 10), wy - (n.y + 10)) <= 13) {
             return { kind: 'photo' as const, id: p.id };
           }
           return { kind: 'node' as const, id: p.id };

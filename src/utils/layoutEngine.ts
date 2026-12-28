@@ -39,19 +39,19 @@ function estimateNodeSize(person: Person, depth: number): { width: number; heigh
   const units = measureVisualUnits(full);
   const hasPhoto = Boolean(person.photoUrl);
 
+  // Compact backdrop-portrait cards: photo renders cleanly at 40% behind the name itself!
   if (depth === 1) {
-    const width = Math.min(232, Math.max(hasPhoto ? 148 : 134, Math.round(units * 7.5 + 28)));
+    const width = Math.min(240, Math.max(hasPhoto ? 156 : 134, Math.round(units * 7.5 + (hasPhoto ? 40 : 28))));
     const estLines = Math.max(1, Math.ceil((units * 7.4) / Math.max(width - 22, 58)));
-    const textH = estLines >= 3 ? 62 : estLines === 2 ? 50 : 44;
-    // When photo is set, image covers top 70% and name strip occupies bottom 30%!
-    const height = hasPhoto ? Math.max(146, Math.round(textH / 0.3)) : textH + 4;
+    const baseH = estLines >= 3 ? 68 : estLines === 2 ? 56 : 48;
+    const height = hasPhoto ? Math.max(66, baseH + 10) : baseH;
     return { width, height };
   }
 
-  const width = Math.min(168, Math.max(hasPhoto ? 128 : 100, Math.round(units * 6.5 + 22)));
+  const width = Math.min(180, Math.max(hasPhoto ? 124 : 100, Math.round(units * 6.5 + (hasPhoto ? 34 : 22))));
   const estLines = Math.max(1, Math.ceil((units * 6.4) / Math.max(width - 18, 48)));
-  const textH = estLines >= 4 ? 64 : estLines === 3 ? 54 : estLines === 2 ? 46 : 40;
-  const height = hasPhoto ? Math.max(132, Math.round(textH / 0.32)) : textH + 4;
+  const baseH = estLines >= 4 ? 74 : estLines === 3 ? 64 : estLines === 2 ? 52 : 44;
+  const height = hasPhoto ? Math.max(58, baseH + 10) : baseH;
   return { width, height };
 }
 
