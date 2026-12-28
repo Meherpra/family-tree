@@ -128,25 +128,37 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
-  const notify = useCallback((msg: string) => {
+  const notify = useCallback((msg: string, durationMs = 2800) => {
     setToast(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2800);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), durationMs);
   }, []);
 
-  const runCloudTask = useCallback(async (task: () => Promise<{ photoColumnMissing?: boolean } | void>) => {
-    if (!isCloudConfigured) return;
-    setSyncStatus('syncing');
-    try {
-      const res = await task();
-      setSyncStatus('live');
-      if (res && res.photoColumnMissing) {
-        notify('Saved text! Run the 1-line SQL photo_url migration in Supabase to sync photos.');
+  const runCloudTask = useCallback(
+    async (
+      task: () => Promise<{ photoColumnMissing?: boolean; photoSaved?: boolean } | void>
+    ) => {
+      if (!isCloudConfigured) return;
+      setSyncStatus('syncing');
+      try {
+        const res = await task();
+        setSyncStatus('live');
+        if (res && res.photoColumnMissing) {
+          notify(
+            'Photo NOT saved to cloud yet! Run: alter table public.family_people add column if not exists photo_url text; in Supabase SQL Editor.',
+            9000
+          );
+        } else if (res && res.photoSaved) {
+          notify('Photo saved & synced to cloud!', 2800);
+        }
+      } catch (err) {
+        setSyncStatus('error');
+        const msg = err instanceof Error ? err.message : 'Cloud save failed';
+        notify(`Sync error: ${msg}`, 5000);
       }
-    } catch {
-      setSyncStatus('error');
-    }
-  }, [notify]);
+    },
+    [notify]
+  );
 
   // Load shared family tree from Supabase in 2 non-blocking stages (instant tree paint + lazy photos!)
   useEffect(() => {
@@ -161,13 +173,14 @@ export function App() {
         setTimeout(() => canvasRef.current?.fitToScreen(), 90);
 
         // Stage 2: lazily fetch photos in background so startup feels instant on mobile data!
+        // Note: only merge photo_url values (do not drop any photo uploaded during the race window)
         loadCloudPhotos().then((photos) => {
           if (!active || Object.keys(photos).length === 0) return;
           setState((cur) => {
             const nextPeople = { ...cur.people };
             let changed = false;
             for (const [id, url] of Object.entries(photos)) {
-              if (nextPeople[id] && nextPeople[id].photoUrl !== url) {
+              if (nextPeople[id] && !nextPeople[id].photoUrl) {
                 nextPeople[id] = { ...nextPeople[id], photoUrl: url };
                 changed = true;
               }

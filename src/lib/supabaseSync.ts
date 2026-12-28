@@ -232,11 +232,13 @@ export async function loadCloudPhotos(): Promise<Record<string, string>> {
 export async function upsertCloudPeople(
   people: Person[],
   options?: { includePhoto?: boolean }
-): Promise<{ photoColumnMissing?: boolean }> {
+): Promise<{ photoColumnMissing?: boolean; photoSaved?: boolean }> {
   const sb = getSupabaseClient();
   if (!sb || people.length === 0) return {};
 
-  const wantPhoto = Boolean(options?.includePhoto && photoColumnAvailable !== false);
+  // Always attempt photo_url when the user explicitly changes/uploads a photo
+  // so adding the column in Supabase takes effect immediately without even needing a hard refresh.
+  const wantPhoto = Boolean(options?.includePhoto);
   const { error } = await sb
     .from('family_people')
     .upsert(people.map((p) => personToRow(p, wantPhoto)));
@@ -244,7 +246,6 @@ export async function upsertCloudPeople(
   if (error) {
     if (wantPhoto && isMissingPhotoColumnError(error.message)) {
       photoColumnAvailable = false;
-      // Retry saving person data cleanly without photo_url so edits never fail
       const { error: retryErr } = await sb
         .from('family_people')
         .upsert(people.map((p) => personToRow(p, false)));
@@ -254,7 +255,7 @@ export async function upsertCloudPeople(
     throw new Error(error.message);
   }
   if (wantPhoto) photoColumnAvailable = true;
-  return {};
+  return { photoSaved: wantPhoto };
 }
 
 export async function deleteCloudPeople(ids: string[]): Promise<void> {

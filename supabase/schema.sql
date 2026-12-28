@@ -31,6 +31,7 @@ create table if not exists public.family_people (
 
 -- Safe migration if table already exists from earlier setup:
 alter table public.family_people add column if not exists photo_url text;
+notify pgrst, 'reload schema';
 
 -- Enable Row Level Security with open family access (no login/account needed)
 alter table public.family_meta enable row level security;
